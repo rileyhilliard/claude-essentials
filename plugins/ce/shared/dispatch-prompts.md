@@ -66,6 +66,8 @@ Before writing any code, read every file on this list in full: <reads list>. The
 
 You own these files and may edit only them: <files>. If you need a change outside them, stop and report what and why instead of making it. <For implementation lanes: The tests in <test files> are read-only and define done. | For test-writing lanes: You own <test files>; write one test per case in the brief.>
 
+Write or change any test to the `writing-tests` skill; load it first if it isn't already loaded. Where the repo has its own test rules (`.claude/rules/`, CLAUDE.md, a testing doc), they win where they differ.
+
 If you hit a case the brief doesn't settle, pick the simplest option consistent with the contracts, keep going, and list every such choice in your report.
 
 Run `<filtered test command>` as you go and `<typecheck command>` before reporting, exactly as written (they may queue behind other lanes). Don't run the full suite; it runs when this lane lands.

@@ -112,10 +112,10 @@ Create the landing branch and commit the scaffold for phase 1:
 - Shared types and interfaces.
 - The folder layout from the contracts section, with the entry point limited to wiring.
 - A stub at every new module path that exports its signatures and throws "not implemented", so typecheck passes and only tests fail.
-- Phase 1's tests, written from the test-case list with a test for every edge case the spec names, and read by you before committing. A lane implements what its tests check and skips the rest.
+- Phase 1's tests, written from the test-case list with a test for every edge case the spec names, and read by you before committing. Load `writing-tests` before writing them and follow it; the repo's own test rules win where they differ. A lane implements what its tests check and skips the rest.
 - Anything the gate needs.
 
-When a phase's test-case list is long enough that writing it would hold the scaffold well past the time of one lane (as a rough guide, more than about 30 cases), commit the contracts and stubs first and dispatch test-writing lanes in parallel, one per implementation lane's test files, on sonnet with the case list pasted in. Land them, read them against the case list, and record the SHA after them as the phase's scaffold. Don't split a short list: each extra round of agents rereads the same contracts.
+When a phase's test-case list is long enough that writing it would hold the scaffold well past the time of one lane (as a rough guide, more than about 30 cases), commit the contracts and stubs first and dispatch test-writing lanes in parallel, one per implementation lane's test files: `builder` on sonnet with the "Lane" prompt and the case list pasted in. Land them, read them against the case list, and record the SHA after them as the phase's scaffold. Don't split a short list: each extra round of agents rereads the same contracts.
 
 Record the SHA on the phase's `Scaffold:` line; lanes start from it. Tests are read-only to implementation lanes, and you fix a missing case in the scaffold.
 
@@ -140,6 +140,8 @@ While lanes run, do the phase's inline work, then write briefs and test-case lis
 | Fixer (review or boundary findings) | Before reporting | Tests for the files it touched, filtered, plus any guard tests the plan names, typecheck |
 | You | Each phase landing | Full gate |
 | You | End of run | Full gate plus the demo |
+
+Every agent that writes or changes tests (you in the scaffold, test-writing lanes, implementation lanes adding regressions tests, fixers) writes them to the `writing-tests` skill: behavior through the real dependencies, whole-result assertions, condition waits instead of sleeps, and each new test seen failing for the right reason. `builder` and `code-reviewer` preload it; any other dispatch, such as a plain subagent or a Codex delegate, says in its prompt to load it first. A repo's own test rules win where they differ.
 
 Lanes and fixers skip the full suite because the landing gate repeats it. Write the filtered commands into every dispatch, fix dispatches included: a prompt that only says "run the tests" gets the full suite, and several agents running it at once on one machine slow each other until tests time out. If the full gate takes under about 10 seconds, lanes can run it too. When the repo has a wrapper that queues or offloads test runs, put every test and typecheck command through it, yours and the lanes', and write the wrapped commands into each brief. Before starting a run, stop any earlier run of yours that is still going.
 
