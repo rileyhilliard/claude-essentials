@@ -182,7 +182,7 @@ Use the matching prompt from dispatch-prompts.md. Each prompt sets the diff, the
 
 A finding needs evidence. A correctness finding names the input or state that breaks and what happens; a maintainability finding names the split or rewrite that fixes it. Drop a finding without that.
 
-You triage. Check each finding against the code, then fix it or reject it with a one-line reason in the plan's Log. You have the spec, and the reviewer doesn't.
+You triage. Check each finding against the code, then fix it or reject it with a one-line reason in the plan's Log. You have the spec, and the reviewer doesn't. When you send fixes to background `builder` agents (split by area so their files don't overlap), give each prompt the same first step as a lane, `git checkout -B <fix branch> <landing tip sha>`, since their worktrees start wherever the harness picks, which can be the remote's default branch from before the run.
 
 A fix review is the only second round. It reviews the fix diff, not the whole change, and can't raise findings on code the fix didn't touch. There is no third round. Anything still open goes in the final report.
 
