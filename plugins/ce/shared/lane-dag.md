@@ -64,6 +64,7 @@ Then check each phase:
 - Two to four lanes. Each extra lane is another diff to check and merge.
 - Each lane has a reads list: contracts, owned files, its tests, and at most two pattern files. Code reading is the largest per-lane overhead.
 - A phase with only one unit of work, or only tiny ones, runs inline in your checkout.
+- The scaffold is serial: every minute it takes is a minute no lane runs. Keep it to about one S lane of implementation outside stubs, types and tests. When the cross-lane code a phase needs is bigger than that (a UI skeleton the lanes render into, a shared command several lanes call), it is a lane of the previous phase, where it runs alongside that phase's other lanes, or the phase is cut wrong.
 
 ### Choosing a lane's model
 
@@ -85,7 +86,7 @@ The scaffold mechanics assume new code. In an existing codebase:
 - When a lane adds files, register them in every config that lists files or directories (lint overrides, tsconfig includes, test setup, barrels) in the scaffold, or give that config to exactly one lane's Owns. Otherwise `check-lane` rejects the lane that has to touch it.
 - A lane may edit existing tests it owns when the plan says the behavior changes. Its brief names which tests change and why.
 - Each lane's Owns files includes one new regressions test file (for example `<module>-regressions.test.ts`) next to the tests it may not edit. A lane review's fixes get their failing cases there, so a fix is never merged without a test because the lane's test files are read-only.
-- When the scaffold changes an existing contract (adds a union member, renames an export, changes a signature), run the typecheck on the scaffold commit before dispatch. Fix each file it flags in the scaffold, or add it to exactly one lane's Owns, so no lane stops mid-run on a file it can't edit. The typecheck won't catch behavior that depends on the change, such as tests that walk a menu by position, so grep for those too.
+- When the scaffold changes an existing contract (adds a union member, renames an export, changes a signature), run the typecheck on the scaffold commit before dispatch. Fix each file it flags in the scaffold, or add it to exactly one lane's Owns, so no lane stops mid-run on a file it can't edit. When the change breaks many existing tests or callers that the scaffold's own code already satisfies (a test helper replaces a query used in nine files), moving them over is a mechanical migration lane on sonnet, dispatched with the phase's other lanes and owning those files, not scaffold work. The typecheck won't catch behavior that depends on the change, such as tests that walk a menu by position, so grep for those too.
 
 ## plan_graph.py
 
@@ -113,6 +114,8 @@ Create the landing branch and commit the scaffold for phase 1:
 - A stub at every new module path that exports its signatures and throws "not implemented", so typecheck passes and only tests fail.
 - Phase 1's tests, written from the test-case list with a test for every edge case the spec names, and read by you before committing. A lane implements what its tests check and skips the rest.
 - Anything the gate needs.
+
+When a phase's test-case list is long enough that writing it would hold the scaffold well past the time of one lane (as a rough guide, more than about 30 cases), commit the contracts and stubs first and dispatch test-writing lanes in parallel, one per implementation lane's test files, on sonnet with the case list pasted in. Land them, read them against the case list, and record the SHA after them as the phase's scaffold. Don't split a short list: each extra round of agents rereads the same contracts.
 
 Record the SHA on the phase's `Scaffold:` line; lanes start from it. Tests are read-only to implementation lanes, and you fix a missing case in the scaffold.
 
@@ -149,7 +152,7 @@ Check each lane as soon as it reports. The usual lane failures (an edit outside 
 3. For shape, using "Checking a lane diff" in code-shape.md. Tests don't catch these, and they compound across phases.
 4. A lane review, when the profile calls for it: dispatch `code-reviewer` in the background with the "Lane review" prompt and keep landing other lanes while it runs. This lane waits for it: triage its findings per "Reviews", and have the fixes made on the lane branch before it merges, so a merged lane never has an open review.
 
-Send a lane back with the violations or findings, and let it fix its own failure first, since it has the context. If it fails again, or it's a sonnet lane that reported failing tests, made a choice you reject, or touched a contract or another lane's files, redispatch it on opus with the brief, the diff and what went wrong, since it needed judgment the routing missed. Before any redispatch, remove the earlier attempt's worktree (`git worktree remove --force <path>`): a branch can be checked out in only one worktree, so setup would fail on the lane branch. Setup's `checkout -B` resets the lane branch to the sha in the prompt, so pass the scaffold sha to start over, or the lane branch's tip to keep the earlier commits.
+Send a lane back with the violations or findings, and let it fix its own failure first, since it has the context. If it fails again, or it's a sonnet lane that reported failing tests, made a choice you reject, or touched a contract or another lane's files, redispatch it on opus with the brief, the diff and what went wrong, since it needed judgment the routing missed. Send a lane back only while its agent is still live, or resume it with a message only if its worktree still exists (`git worktree list`). The harness removes a finished agent's worktree when it has no changes, and a resumed agent without one runs in your checkout, where its `checkout -B` moves the landing branch out from under you. Otherwise redispatch it fresh with the full prompt. Before any redispatch, remove the earlier attempt's worktree (`git worktree remove --force <path>`): a branch can be checked out in only one worktree, so setup would fail on the lane branch. Setup's `checkout -B` resets the lane branch to the sha in the prompt, so pass the scaffold sha to start over, or the lane branch's tip to keep the earlier commits.
 
 Merge each lane with `git merge --no-ff <lane branch>` into its phase's base branch once it passes, and `mark` it `merged`. Run the full gate after the phase's last merge, and fix small failures yourself.
 
