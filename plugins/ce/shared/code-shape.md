@@ -23,6 +23,7 @@ Step 3 of "Landing a lane and a phase" in lane-dag.md. Send a lane back for:
 - A new file above the size limits, or a function that mixes parsing, decisions and I/O.
 - Logic in the entry point, or a new `utils`-style file.
 - A module reaching into another module's internals instead of its exported contract.
+- A mode that limits what the user may do (read-only, viewer, locked, signed out) enforced only by disabling or hiding controls. Every control outside the disabled region still works, so enforce it where edits enter state or commands, and have that refusal reach the caller as an error it can show.
 - A catch block that swallows an error, returns a default in its place, or drops the original cause.
 - An export or module file without a JSDoc-style doc block, a throwing function without `@throws`, or JSDoc that repeats TypeScript types.
 - Comments that restate the code, narrate the change ("added", "now", "fixed"), or refer to the task.

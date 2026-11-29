@@ -24,7 +24,7 @@ plan ─> validate ─> scaffold ─> phase 1 ─┬─> phase 2 ─> phase 4 �
 
 inside a phase:
   scaffold commit ─> lane a ─┐
-                     lane b ─┼─> each lane landed as it reports ─> gate ─> tag phase-N
+                     lane b ─┼─> each lane landed as it reports ─> gate ─> tag <slug>-phase-N
                      lane c ─┘
 ```
 
@@ -58,6 +58,7 @@ A phase takes as long as its slowest lane plus landing, and each lane has a fixe
 Then check each phase:
 
 - Lanes own disjoint files. Two lanes that need the same file are one lane, or the shared part moves into the scaffold. `plan_graph.py validate` checks this across concurrent phases too.
+- A lane never waits on another lane in its phase. A function, command signature or UI control that one lane calls and another lane writes is implemented (not stubbed) in the scaffold or an earlier phase. A lane whose tests need a sibling's work goes in a later phase.
 - The scaffold owns registration files (the public index or barrel, routers, tests or docs that pin the public API) with every planned export stubbed, so no lane edits them.
 - The longest lane is at most about twice the shortest.
 - Two to four lanes. Each extra lane is another diff to check and merge.
@@ -83,6 +84,7 @@ The scaffold mechanics assume new code. In an existing codebase:
 - A lane that needs a new dependency gets it from the scaffold: add it to the manifest and lockfile there, since `check-lane` rejects a lane that edits them. Read each lane's brief for new imports when planning the scaffold.
 - When a lane adds files, register them in every config that lists files or directories (lint overrides, tsconfig includes, test setup, barrels) in the scaffold, or give that config to exactly one lane's Owns. Otherwise `check-lane` rejects the lane that has to touch it.
 - A lane may edit existing tests it owns when the plan says the behavior changes. Its brief names which tests change and why.
+- Each lane's Owns files includes one new regressions test file (for example `<module>-regressions.test.ts`) next to the tests it may not edit. A lane review's fixes get their failing cases there, so a fix is never merged without a test because the lane's test files are read-only.
 - When the scaffold changes an existing contract (adds a union member, renames an export, changes a signature), run the typecheck on the scaffold commit before dispatch. Fix each file it flags in the scaffold, or add it to exactly one lane's Owns, so no lane stops mid-run on a file it can't edit. The typecheck won't catch behavior that depends on the change, such as tests that walk a menu by position, so grep for those too.
 
 ## plan_graph.py
@@ -153,7 +155,7 @@ Merge each lane with `git merge --no-ff <lane branch>` into its phase's base bra
 
 A merge conflict means two lanes shared a file, which `validate` should have caught. Resolve it and fix the plan.
 
-When the gate is green, commit any fixes as `phase N: fixes`, run any review the profile puts before the tag and land its fixes, run the demo, create the git tag `phase-N`, run `plan_graph.py tag`, and remove the phase's lane worktrees and the `worktree-agent-*` branches their isolation created, which setup's `checkout -B` leaves behind. Then tell the user in one line what the phase adds and how to try it (see "Manual QA"). Tags are the demo points; commits between them may be red.
+When the gate is green, commit any fixes as `phase N: fixes`, run any review the profile puts before the tag and land its fixes, run the demo, create the git tag `<slug>-phase-N` (the plan file's slug, so a second plan in the same repo doesn't collide with the first one's `phase-1`), run `plan_graph.py tag`, and remove the phase's lane worktrees and the `worktree-agent-*` branches their isolation created, which setup's `checkout -B` leaves behind. Then tell the user in one line what the phase adds and how to try it (see "Manual QA"). Tags are the demo points; commits between them may be red.
 
 A phase on its own branch lands the same way, with its lanes merged into the phase branch. Once its gate is green there, merge the phase branch into the landing branch, run the full gate again, and tag on the landing branch.
 
@@ -188,9 +190,9 @@ Leave structural cleanup to a running review instead of refactoring under it, si
 
 ## Manual QA
 
-Every `phase-N` tag is a point the user can check by hand while later phases keep running. QA is optional: never wait for a sign-off, and a run where the user checks nothing proceeds the same way.
+Every phase tag is a point the user can check by hand while later phases keep running. QA is optional: never wait for a sign-off, and a run where the user checks nothing proceeds the same way.
 
-When a phase tags, create a separate checkout for it (`git worktree add <dir> phase-N`), since lane merges keep changing files in the landing checkout and would shift under a running dev server. Tell the user the directory and the demo command. Remove these checkouts when the run finishes.
+When a phase tags, create a separate checkout for it (`git worktree add <dir> <slug>-phase-N`), since lane merges keep changing files in the landing checkout and would shift under a running dev server. Tell the user the directory and the demo command. Remove these checkouts when the run finishes.
 
 Treat issues the user reports like review findings. One in files no running lane owns becomes a fix lane in the next phase to start, or a fix commit before the final review if no phases are left. One in files a running lane owns waits until that lane merges. Pause dependent phases only when the user asks to hold after a phase.
 

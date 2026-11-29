@@ -103,7 +103,7 @@ Report a finding only with the specific split, rewrite or contract change that f
 
 ## Final review
 
-Dispatch `code-reviewer` with `model: opus`.
+Dispatch `code-reviewer` with `model: opus`. When the diff outside tests and lockfiles is over about 5,000 lines, one reviewer with eight findings only skims it: split it by top-level area (for example core, storage, UI) into two to four reviewers dispatched at once, each given its paths as a pathspec on the diff and told which areas the others cover.
 
 ```
 Review the diff `git diff <scaffold parent>..HEAD` on branch <branch>. Read <plan path, or for small work without a plan, the user's request pasted here> for the agreed scope; anything listed as out of scope is not a finding, and findings already rejected in the plan's Log aren't findings unless the code changed since.

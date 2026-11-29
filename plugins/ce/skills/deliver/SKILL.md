@@ -43,7 +43,7 @@ Dispatch `devils-advocate` with the "Plan critique, deliver" prompt, unless the 
 
 Commit the scaffold per "Scaffold" in lane-dag.md, then run phases per "Running a phase" and land them per "Landing a lane and a phase", with a lane review for every lane.
 
-Phase 1 gets one more step before its tag: once its gate is green, dispatch the "Phase boundary review" prompt and wait for it. Triage per "Reviews", commit what holds as `phase 1: boundary fixes`, rerun the gate, then tag. Because `ready` won't start phase 2 until `phase-1` is tagged, this blocks later phases without extra state, and a resume lands on it through the untagged-phase rule. Later phases don't get a boundary review; their lane reviews and the final review cover them.
+Phase 1 gets one more step before its tag: once its gate is green, dispatch the "Phase boundary review" prompt and wait for it. Triage per "Reviews", commit what holds as `phase 1: boundary fixes`, rerun the gate, then tag. Because `ready` won't start phase 2 until phase 1 is tagged, this blocks later phases without extra state, and a resume lands on it through the untagged-phase rule. Later phases don't get a boundary review; their lane reviews and the final review cover them.
 
 Tell the user in one line when each phase tags; they may check it by hand, and the run doesn't wait for them.
 
