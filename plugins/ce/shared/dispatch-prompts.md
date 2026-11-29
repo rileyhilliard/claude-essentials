@@ -62,7 +62,7 @@ Setup, first and in this order, one command at a time:
 
 <code-shape lane block from code-shape.md, pasted in full>
 
-Beyond your owned files and tests, read only: <reads list>. Open anything else only if you're blocked without it.
+Before writing any code, read every file on this list in full: <reads list>. The brief relies on what they define and doesn't repeat it. Beyond those, your owned files and tests, open anything else only if you're blocked without it.
 
 You own these files and may edit only them: <files>. If you need a change outside them, stop and report what and why instead of making it. <For implementation lanes: The tests in <test files> are read-only and define done. | For test-writing lanes: You own <test files>; write one test per case in the brief.>
 
@@ -72,7 +72,7 @@ Run `<filtered test command>` as you go and `<typecheck command>` before reporti
 
 Stage your owned files by path and commit on your branch when done. Then run `python3 <absolute plan_graph.py path> check-lane <absolute plan path> <phase>/<lane> <phase scaffold sha>` and fix anything it reports. Don't merge, push or remove the worktree.
 
-Report in under ten lines: what you implemented, the test, typecheck and check-lane results, anything you couldn't do, and every choice the brief didn't settle.
+Report in under ten lines: a "Read" line naming each reads-list file and one rule from it you applied, what you implemented, the test, typecheck and check-lane results, anything you couldn't do, and every choice the brief didn't settle.
 ```
 
 ## Lane review
