@@ -76,7 +76,7 @@ color: red                   # red, blue, green, yellow, purple, orange, pink, c
 
 Plugin agents ignore `hooks`, `mcpServers` and `permissionMode`.
 
-Versioning: `version` lives in both `plugins/ce/.claude-plugin/plugin.json` and `plugins/ce/.codex-plugin/plugin.json`, and `scripts/check-manifests.sh` fails when they differ. Bump both on every change that should reach installed copies, and bump the major version when a skill, agent or command is removed or renamed.
+Versioning: `version` lives in both `plugins/ce/.claude-plugin/plugin.json` and `plugins/ce/.codex-plugin/plugin.json` and in the `ce` entry of `.claude-plugin/marketplace.json`, and `scripts/check-manifests.sh` fails when they differ. The Codex marketplace file has no version field. A release is a `vX.Y.Z` tag on the pushed commit plus a GitHub release listing the commits since the last tag. Bump both on every change that should reach installed copies, and bump the major version when a skill, agent or command is removed or renamed.
 
 ## Writing skills
 
