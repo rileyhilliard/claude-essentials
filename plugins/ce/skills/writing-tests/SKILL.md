@@ -75,6 +75,7 @@ Size the suite to the behaviors, not the inputs: one case per rule, branch or co
 A test that passes whether or not the behavior works protects nothing, and it reads exactly like one that does.
 
 - Watch every new test fail once. Break the behavior it covers (revert the fix, delete the rule, invert the condition), run the test, confirm it fails with the message you expect, then restore the code. A test that stays green isn't testing the change.
+- When a test fails, or the state it needs is refused or can't be reached through real steps, find out whether the product is wrong before touching the test. Fix the product when it is. Never change a fixture, add a setup step a user wouldn't take, or pick different input so the test steps around the behavior; that turns a bug into a passing test. Change the test only when the behavior it asserts is no longer the intended one, and say so.
 - Assert the whole observable result, not just the part you expected: the full response or decoded output, the exact set of findings or errors, both output streams and the exit status. Check that nothing extra happened too: no unexpected output, writes or calls to the outside. A substring or a single field passes when the rest is wrong.
 
 ## Keep tests fast
