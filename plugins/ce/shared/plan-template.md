@@ -53,6 +53,9 @@ Test cases: one line per behavior and edge case, including every edge case the s
 - Goal: what this lane adds, in one or two sentences.
 - Interface: exact signatures, types and module paths it implements or calls, citing the contracts by name.
 - Behavior: one line per behavior and edge case, with exact outputs, error kinds and messages where the spec fixes them. For code that reads files, paths or text, name how it handles binary input, line endings, path separators and symlinks.
+- Entry points: every function or path that creates, updates, re-renders or tears down the state this lane changes, found by searching the code (for UI: mount, update, option and theme changes, deferred renders, destroy, and sibling variants), with the state each must preserve. Each one is in Owns files or named as out of scope with a reason.
+- Invalid inputs: wrong values the changed code can receive (unknown enum values, wrong types, empty, missing, out of range) and what each must produce.
+- Mutations: two to four specific wrong implementations the tests must catch, such as "the change applied in mount but not update". You pick them, not the lane, since a lane picks the mutation its tests already catch.
 - Decisions already made: answers from the grill and assumptions that touch this lane.
 - Out of scope: what the lane must not add, including things a reasonable engineer might add unprompted.
 - Done when: the tests that must pass and the commands that prove it.
