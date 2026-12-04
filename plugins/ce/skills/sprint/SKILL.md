@@ -42,19 +42,21 @@ If the entire task is one small lane (one module or bug fix with no parallel wor
 
 Otherwise, read [references/plan-folder.md](references/plan-folder.md) first so the folder layout, cut line and lane tables match what `plan_graph.py` parses. Create the landing branch (`sprint/<slug>` unless the user chose the current branch), create `plans/sprint-<slug>/README.md` and `phase-1-mvp.md` (leave `phase-2.md` for Step 4 so nothing delays MVP approval), record the absolute paths to this `SKILL.md` and `plan_graph.py` in `README.md`, and run `python3 <abs plan_graph.py> validate <abs README.md>`. Fix any problem it prints.
 
-Show the user a short approval summary (5 to 10 lines) and **wait for their go-ahead before Step 3** (do not commit the scaffold or dispatch builders before they approve):
+As soon as `validate` passes, read [references/prompts.md](references/prompts.md) if not already loaded and dispatch `devils-advocate` (`model: sonnet`) **in the background** using its **Sprint plan critique** template so it critiques the plan while the user reviews. Do not wait for it before presenting the summary.
+
+Show the user a short approval summary (5 to 10 lines) and **wait for their go-ahead before Step 3** (do not commit the scaffold or dispatch builders before they approve; if DA returns while they are reviewing, share any valid execution-killing findings concisely without starting Step 3):
 - **Phase 1 (MVP):** what it ships, its lanes and the exact demo command
 - **Phase 2 (next):** 1-line headline (briefs to be written while MVP runs)
 - **Cut line (deferred unless prompted):** Phase 3+ bullet list
-- Ask for a quick go or tweak on the MVP so work starts right away.
+- Note that DA is running in the background, and ask for a quick go or tweak on the MVP.
 
-## 3. Build clock, green scaffold, parallel DA and MVP dispatch
+## 3. Build clock, green scaffold and MVP dispatch
 
 Once the user approves the MVP, **start the build clock** (`date +%s`) and record it on `Started:` in `README.md`. Measure all checkpoints below from this moment (skip checkpoint cuts if no timebox was given):
 
 | By | Target |
 | --- | --- |
-| 10% of T | Green contract scaffold committed, DA running, Phase 1 (MVP) lanes dispatched |
+| 10% of T | Green contract scaffold committed, Phase 1 (MVP) lanes dispatched |
 | 40% of T | Phase 1 (MVP) merged, green, tagged and demoable on the landing branch |
 | 75% of T | Committed follow-up phases landed; stop starting new features |
 | 90% of T | Final Opus review and fixes merged, full gate green |
@@ -64,9 +66,8 @@ When a checkpoint slips, cut scope from later phases rather than skipping quick 
 
 Read [references/prompts.md](references/prompts.md) if you have not already loaded it (its templates carry the required worktree checkout step and `builder` speed overrides):
 
-1. **Green scaffold:** Commit only compiling, gate-passing shared foundations to the landing branch: the `plans/sprint-<slug>/` folder, shared types/interfaces, any new dependency install, and config wiring that keeps existing tests green. Never commit throwing stubs or failing tests to the landing branch, so the checkout stays runnable from commit one. Record this commit SHA on Phase 1's `Scaffold:` line in `README.md`, and append `.claude/worktrees/` to `.git/info/exclude` (if not already ignored) so worktrees do not pollute `git status` or the repo's `.gitignore`.
-2. **Parallel DA critique:** Dispatch `devils-advocate` (`model: sonnet`) in the background using the **Sprint plan critique** template from [references/prompts.md](references/prompts.md). Do not wait for it before starting Phase 1. When it returns, fold valid execution-killing findings into running lanes, a quick follow-up fix, or Phase 2; drop the rest.
-3. **Dispatch Phase 1:** Run `plan_graph.py ready <abs README.md>`, name each lane's branch (`<landing branch>-<phase><lane>`, for example `sprint/tally-1a`), `mark` each `running --branch <name>`, and dispatch all ready lanes in one message as background `builder` worktrees using the **Sprint lane** template from [references/prompts.md](references/prompts.md).
+1. **Green scaffold:** Fold in any valid execution-killing findings if DA already returned; if DA is still running, do not wait for it (fold valid findings into running lanes, a quick follow-up fix, or Phase 2 when it returns). Commit only compiling, gate-passing shared foundations to the landing branch: the `plans/sprint-<slug>/` folder, shared types/interfaces, any new dependency install, and config wiring that keeps existing tests green. Never commit throwing stubs or failing tests to the landing branch, so the checkout stays runnable from commit one. Record this commit SHA on Phase 1's `Scaffold:` line in `README.md`, and append `.claude/worktrees/` to `.git/info/exclude` (if not already ignored) so worktrees do not pollute `git status` or the repo's `.gitignore`.
+2. **Dispatch Phase 1:** Run `plan_graph.py ready <abs README.md>`, name each lane's branch (`<landing branch>-<phase><lane>`, for example `sprint/tally-1a`), `mark` each `running --branch <name>`, and dispatch all ready lanes in one message as background `builder` worktrees using the **Sprint lane** template from [references/prompts.md](references/prompts.md).
 
 ## 4. Iterate on Phase 2 while MVP runs
 

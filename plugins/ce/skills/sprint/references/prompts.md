@@ -30,7 +30,7 @@ Keep the report under 25 lines with exact file paths and commands.
 
 ## Sprint plan critique
 
-Dispatch `devils-advocate` (`model: sonnet`) in the background right after the MVP is approved, in parallel with the green scaffold. Do not block MVP dispatch waiting on it.
+Dispatch `devils-advocate` (`model: sonnet`) in the background at the end of Step 2 as soon as `plan_graph.py validate` passes, in parallel with the user reviewing the MVP summary. Do not block showing the summary or starting Step 3 waiting on it.
 
 ```
 Critique this sprint plan folder for execution-killing gaps: <absolute path to plans/sprint-<slug>/README.md> and <absolute path to phase-1-mvp.md>. Keep any code checks brief and targeted.
