@@ -1,6 +1,6 @@
 # Lane DAG
 
-How `sprint` and `deliver` turn a phased plan into merged code. The skill that sent you here sets the effort profile: which reviews run, whether they block, and how the run ends. This file covers everything else, and the skill's steps use its terms.
+How `deliver` turns a phased plan into merged code (`sprint` uses its own lighter workflow in `skills/sprint/` and reuses `scripts/plan_graph.py`). The skill that sent you here sets the effort profile: which reviews run, whether they block, and how the run ends. This file covers everything else, and the skill's steps use its terms.
 
 ## Contents
 

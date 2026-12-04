@@ -12,7 +12,7 @@ Skills load on their own when a request matches their description, and each one 
 
 | Skill | What it does |
 | --- | --- |
-| [ce:sprint](plugins/ce/skills/sprint/SKILL.md) | Builds something against the clock: grills for scope, plans phases with an MVP first, runs a fast devil's advocate pass, builds each phase in parallel worktree lanes, checks each lane before it merges, tags every green phase, and ends with one code review |
+| [ce:sprint](plugins/ce/skills/sprint/SKILL.md) | Builds something against a tight clock on an always-green demo branch: fast grill and parallel repo recon, plan folder with a phase dictionary and explicit cut line, early MVP approval, parallel worktree lanes merged as soon as quick spec tests pass, and async background code reviews that land fixes without disrupting live demos |
 | [ce:deliver](plugins/ce/skills/deliver/SKILL.md) | Takes a plan, RFC or feature to production-ready code on main: plan critique against the code, contracts scaffold, parallel lanes landed and tagged per phase, a review of every lane, a capped final review, and a local merge after approval. Pushes only when asked |
 | [ce:post-mortem](plugins/ce/skills/post-mortem/SKILL.md) | Reviews one session or many and turns friction into concrete changes to docs, config, skills and tests |
 | [ce:writer](plugins/ce/skills/writer/SKILL.md) | Voice guide with eleven personas (engineer, architect, PM, data journalist, UX writer and others) plus a catalog of AI rhetorical tells |
