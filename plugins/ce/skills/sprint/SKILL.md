@@ -22,46 +22,47 @@ Resolve every path below against this skill's directory, not the target reposito
 | [../../shared/grill.md](../../shared/grill.md) | Read at Step 1 only if grilling is needed | Native question-tool formatting for the fast grill |
 | `../../shared/scripts/plan_graph.py` | Run, do not read (Step 2 onward) | Resolve its absolute path once; validates plans, lists ready lanes, checks diffs and writes tags |
 
-## 0. Intake and clock
+## 0. Intake
 
-Record the start time (`date +%s`) and the timebox `T`, if given. In a 60-minute interview, treat the build window as ~45m (pass `45m`) so the first few minutes of reading and the final 10-minute walkthrough stay protected. Without a timebox, skip the checkpoint cuts.
+Note the build timebox `T`, if given, but **do not start the clock yet**. The timebox governs execution (Steps 3 through 6), not grilling, planning or MVP approval. Never skip Steps 1 or 2 or rush into coding because `T` looks short; building the wrong MVP costs far more time than a two-minute alignment.
 
-| By | Target |
-| --- | --- |
-| 12% of T | Grill and repo recon done, plan folder created, MVP approved |
-| 18% of T | Green contract scaffold committed, DA running, Phase 1 (MVP) lanes dispatched |
-| 40% of T | Phase 1 (MVP) merged, green, tagged and demoable on the landing branch |
-| 75% of T | Committed follow-up phases landed; stop starting new features |
-| 90% of T | In-flight background review fixes merged, final gate green |
-| 100% of T | Walkthrough report given |
-
-When a checkpoint slips, cut scope from later phases rather than skipping quick spec tests or breaking the landing branch. Measure elapsed time (`date +%s` minus start) against the checkpoints instead of guessing how long work will take; agents systematically overestimate duration in human-days and cut scope that fits the clock. Phase 1's actual elapsed time is the best calibration for Phase 2.
-
-Check `git status` and the current branch immediately. Worktrees require at least one commit, so initialize git and make an initial commit if the directory has none. If uncommitted edits exist, ask in step 1 whether to commit, stash or include them.
+Check `git status` and the current branch right away. Worktrees require at least one commit, so initialize git and make an initial commit if the directory has none. If uncommitted edits exist, ask in Step 1 whether to commit, stash or include them.
 
 ## 1. Fast grill and parallel repo recon
 
 On an existing codebase, read [references/prompts.md](references/prompts.md) and dispatch its **Repo recon** prompt in the background right away so exploration runs while you talk to the user.
 
-If the user's prompt leaves product scope, user-facing behavior or key architectural choices (data model, external contracts, storage or concurrency boundaries) open, read [../../shared/grill.md](../../shared/grill.md) and run a focused grill round (2 to 4 concrete questions). Aim to settle the MVP in one round, and run a short second follow-up round only if an answer opens a genuine ambiguity that would send the MVP down the wrong path rather than guessing through it. Skip grilling if the prompt already settles them. Never burn questions on plan mechanics, branch names (default to `sprint/<slug>` unless the user asked for the current branch), or facts repo recon can read.
+If the user's prompt leaves product scope, user-facing behavior or key architectural choices (data model, external contracts, storage or concurrency boundaries) open, read [../../shared/grill.md](../../shared/grill.md) and run a focused grill round (2 to 4 concrete questions). Wait for the user's answers before moving to Step 2. Aim to settle the MVP in one round, and run a short second follow-up round only if an answer opens a genuine ambiguity that would send the MVP down the wrong path rather than guessing through it. Skip grilling only when the prompt already settles all of those decisions. Never burn questions on plan mechanics, branch names (default to `sprint/<slug>` unless the user asked for the current branch), or facts repo recon can read.
 
 If the repo has no `AGENTS.md` and recon finishes with useful commands and layout, you may drop a short `AGENTS.md` into the scaffold commit to speed up every later subagent.
 
 ## 2. Plan folder and early MVP approval
 
-If the entire task is one small lane (one module or bug fix with no parallel work), skip the plan folder: state a 3-line MVP plan and demo command for quick approval, build directly on the landing branch with quick spec tests, verify green, then run one background review and report.
+If the entire task is one small lane (one module or bug fix with no parallel work), skip the plan folder: state a 3-line MVP plan and live demo steps, wait for the user's quick approval, then start the build clock, build directly on the landing branch with quick spec tests, verify green, and run the final review and report.
 
 Otherwise, read [references/plan-folder.md](references/plan-folder.md) first so the folder layout, cut line and lane tables match what `plan_graph.py` parses. Create the landing branch (`sprint/<slug>` unless the user chose the current branch), create `plans/sprint-<slug>/README.md` and `phase-1-mvp.md` (leave `phase-2.md` for Step 4 so nothing delays MVP approval), record the absolute paths to this `SKILL.md` and `plan_graph.py` in `README.md`, and run `python3 <abs plan_graph.py> validate <abs README.md>`. Fix any problem it prints.
 
-Show the user a short approval summary (5 to 10 lines):
+Show the user a short approval summary (5 to 10 lines) and **wait for their go-ahead before Step 3** (do not commit the scaffold or dispatch builders before they approve):
 - **Phase 1 (MVP):** what it ships, its lanes and the exact demo command
 - **Phase 2 (next):** 1-line headline (briefs to be written while MVP runs)
 - **Cut line (deferred unless prompted):** Phase 3+ bullet list
 - Ask for a quick go or tweak on the MVP so work starts right away.
 
-## 3. Green scaffold, parallel DA critique and MVP dispatch
+## 3. Build clock, green scaffold, parallel DA and MVP dispatch
 
-Once the user approves the MVP, read [references/prompts.md](references/prompts.md) if you have not already loaded it (its templates carry the required worktree checkout step and `builder` speed overrides):
+Once the user approves the MVP, **start the build clock** (`date +%s`) and record it on `Started:` in `README.md`. Measure all checkpoints below from this moment (skip checkpoint cuts if no timebox was given):
+
+| By | Target |
+| --- | --- |
+| 10% of T | Green contract scaffold committed, DA running, Phase 1 (MVP) lanes dispatched |
+| 40% of T | Phase 1 (MVP) merged, green, tagged and demoable on the landing branch |
+| 75% of T | Committed follow-up phases landed; stop starting new features |
+| 90% of T | Final Opus review and fixes merged, full gate green |
+| 100% of T | Walkthrough report given |
+
+When a checkpoint slips, cut scope from later phases rather than skipping quick spec tests or breaking the landing branch. Measure elapsed time (`date +%s` minus start) against these checkpoints instead of guessing how long work will take; agents systematically overestimate duration in human-days and cut scope that fits the clock. Phase 1's actual elapsed time is the best calibration for Phase 2.
+
+Read [references/prompts.md](references/prompts.md) if you have not already loaded it (its templates carry the required worktree checkout step and `builder` speed overrides):
 
 1. **Green scaffold:** Commit only compiling, gate-passing shared foundations to the landing branch: the `plans/sprint-<slug>/` folder, shared types/interfaces, any new dependency install, and config wiring that keeps existing tests green. Never commit throwing stubs or failing tests to the landing branch, so the checkout stays runnable from commit one. Record this commit SHA on Phase 1's `Scaffold:` line in `README.md`, and append `.claude/worktrees/` to `.git/info/exclude` (if not already ignored) so worktrees do not pollute `git status` or the repo's `.gitignore`.
 2. **Parallel DA critique:** Dispatch `devils-advocate` (`model: sonnet`) in the background using the **Sprint plan critique** template from [references/prompts.md](references/prompts.md). Do not wait for it before starting Phase 1. When it returns, fold valid execution-killing findings into running lanes, a quick follow-up fix, or Phase 2; drop the rest.

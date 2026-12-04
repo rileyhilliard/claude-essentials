@@ -35,7 +35,7 @@ Pass the absolute path to `plans/sprint-<slug>/README.md` to every `plan_graph.p
 
 Skill: sprint. On resume, re-read `<absolute path to sprint SKILL.md>` and this file first.
 plan_graph: <absolute path to plan_graph.py>
-Started: <epoch seconds>. Timebox: <T or none>. Landing branch: <branch>.
+Started: <epoch seconds, set when Step 3 begins after MVP approval>. Timebox: <build T or none>. Landing branch: <branch>.
 Gate: `<full test + typecheck/build command>` (<seconds>s).
 Filtered tests: `<command with file/name filter>`. Typecheck: `<command>`.
 Worktree setup: `<command that makes a fresh worktree runnable without touching lockfiles>`.
