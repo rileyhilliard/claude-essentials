@@ -9,6 +9,7 @@ Fill in the angle-bracketed fields and dispatch each prompt in the background. E
 - Sprint lane
 - Async lane review
 - Quick review fix
+- Final review
 
 ## Repo recon
 
@@ -65,7 +66,7 @@ Before coding, read the contract and pattern files named in your brief. Open oth
 Ownership: edit only these files: <Owns files>. Do not edit pre-existing test files outside your owned list, dependency manifests or lockfiles. If you discover a required change outside your owned files, finish everything inside them first and report the outside change and why.
 
 Verification before committing:
-- Write quick, focused tests covering the behaviors and edge cases in your brief (real logic, no skipped tests or type suppressions).
+- Write quick, focused tests covering the brief's behaviors and realistic corner cases (real logic, no skipped tests or type suppressions): boundary and malformed inputs, failure and state-transition paths, and multi-entity isolation whenever state or rules are scoped per record, key or caller.
 - Run `<filtered test command>` and `<typecheck command>` (plus any one-line manual proof command in the brief) and confirm they pass.
 - Stage only your owned files by path and commit on your branch.
 - Run `python3 <absolute plan_graph.py path> check-lane <absolute README.md path> <phase>/<lane> <phase scaffold sha>` and fix anything it reports. Do not merge, push or remove the worktree.
@@ -113,4 +114,24 @@ Findings to fix:
 Edit only these files: <files>. Add or tighten a focused test for each behavioral fix. Run `<filtered test command>` and `<typecheck command>`, confirm they pass, stage only your edited files by path, and commit on your branch. Do not merge, push or remove the worktree.
 
 Report in at most four lines: each finding fixed, tests/typecheck result, and any finding that did not hold against the code.
+```
+
+## Final review
+
+Dispatch `code-reviewer` (`model: opus`) once at Step 6 after all committed phases and lane-review fixes have landed.
+
+```
+Final sprint review of the full diff: `git diff <base-before-scaffold>..HEAD` on branch <landing branch>.
+
+Read `<absolute README.md path>` for the agreed scope and cut line. Anything under Deferred or already rejected in `## Log` is out of scope unless the code changed since.
+
+Check only real defects that matter in a live demo or real use:
+1. Cross-lane integration bugs, contract mismatches and post-merge inline glue that per-lane reviews did not see.
+2. Query scoping, state, concurrency, security, resource-leak or data-integrity bugs.
+3. Unhandled malformed inputs, boundary conditions, swallowed errors or broken failure paths.
+4. Missing corner-case tests where a real bug could hide behind a single-entity happy-path test.
+
+Skip formatting, JSDoc/comment style, function/file length nits, documentation and anything below the cut line. Do not run lint, typecheck or the full test suite.
+
+Return at most six findings, most severe first, each as: `file:line` - concrete breaking input/state, why it fails, and the exact fix. Use this format instead of your default template. If no real defects exist, reply in one line: "Clean."
 ```

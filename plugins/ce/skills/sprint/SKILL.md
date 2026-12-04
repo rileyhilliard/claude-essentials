@@ -63,7 +63,7 @@ Show the user a short approval summary (5 to 10 lines):
 
 Once the user approves the MVP, read [references/prompts.md](references/prompts.md) if you have not already loaded it (its templates carry the required worktree checkout step and `builder` speed overrides):
 
-1. **Green scaffold:** Commit only compiling, gate-passing shared foundations to the landing branch: the `plans/sprint-<slug>/` folder, shared types/interfaces, any new dependency install, and config wiring that keeps existing tests green. Never commit throwing stubs or failing tests to the landing branch, so the checkout stays runnable from commit one. Record this commit SHA on Phase 1's `Scaffold:` line in `README.md`.
+1. **Green scaffold:** Commit only compiling, gate-passing shared foundations to the landing branch: the `plans/sprint-<slug>/` folder, shared types/interfaces, any new dependency install, and config wiring that keeps existing tests green. Never commit throwing stubs or failing tests to the landing branch, so the checkout stays runnable from commit one. Record this commit SHA on Phase 1's `Scaffold:` line in `README.md`, and append `.claude/worktrees/` to `.git/info/exclude` (if not already ignored) so worktrees do not pollute `git status` or the repo's `.gitignore`.
 2. **Parallel DA critique:** Dispatch `devils-advocate` (`model: sonnet`) in the background using the **Sprint plan critique** template from [references/prompts.md](references/prompts.md). Do not wait for it before starting Phase 1. When it returns, fold valid execution-killing findings into running lanes, a quick follow-up fix, or Phase 2; drop the rest.
 3. **Dispatch Phase 1:** Run `plan_graph.py ready <abs README.md>`, name each lane's branch (`<landing branch>-<phase><lane>`, for example `sprint/tally-1a`), `mark` each `running --branch <name>`, and dispatch all ready lanes in one message as background `builder` worktrees using the **Sprint lane** template from [references/prompts.md](references/prompts.md).
 
@@ -87,7 +87,7 @@ Check every lane as soon as it reports. Do not wait for a whole phase to finish 
 
 ```markdown
 **Landed <phase>/<lane> on `<landing branch>` (green)**
-- Demo now: `<exact command, request or URL>`
+- Demo now: `<concrete live command, curl/CLI call or UI URL against the real app>`
 - Changed: `<files>` - <1-line core decision> (`git diff <pre-merge-sha>..<merged-sha>`)
 - Verified: `<filtered tests + typecheck result>`
 - In flight: <running lanes + background review dispatched>
@@ -113,12 +113,12 @@ When a background review returns, triage every finding against the code and drop
 
 ## 6. Freeze, finish reviews and report
 
-At the 75% checkpoint (or when committed phases finish and no deferred work is promoted), stop starting new feature lanes. Wait for any in-flight background reviews to finish, land their confirmed fixes, run the full gate plus the live demo command, and tag `<slug>-final`. Merge to main or push only when the user asks.
+At the 75% checkpoint (or when committed phases finish and no deferred work is promoted), stop starting new feature lanes. Wait for any in-flight lane reviews to finish and land their confirmed fixes. Then dispatch one fresh-context `code-reviewer` (`model: opus`) using the **Final review** template from [references/prompts.md](references/prompts.md) on the full diff (`<base-before-scaffold>..HEAD`) so cross-lane integration seams, post-merge inline glue and subtle edge cases get one deep pass. Land confirmed findings, run the full gate plus the live demo, and tag `<slug>-final`. Merge to main or push only when the user asks.
 
 Give a walkthrough-ready report drawn from `git log` and `README.md`:
-1. **Delivered:** each landed phase, its tag, and the exact demo command.
+1. **Delivered:** each landed phase, its tag, and copy-pasteable live demo steps against the running app, API, CLI or UI (not only an in-memory script).
 2. **Design and delegation:** key architectural choices, what was delegated vs kept inline, and any plan adjustments from DA or live iteration.
-3. **Validation:** tests added, plus specific bugs or edge cases caught by async reviews and fixed.
+3. **Validation:** tests added, plus specific bugs or edge cases caught by reviews and fixed.
 4. **Deferred / next steps:** what stayed below the cut line, known risks, and what you would ship next for production.
 
 ## 7. Resuming

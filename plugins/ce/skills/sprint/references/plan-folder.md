@@ -39,7 +39,7 @@ Started: <epoch seconds>. Timebox: <T or none>. Landing branch: <branch>.
 Gate: `<full test + typecheck/build command>` (<seconds>s).
 Filtered tests: `<command with file/name filter>`. Typecheck: `<command>`.
 Worktree setup: `<command that makes a fresh worktree runnable without touching lockfiles>`.
-Demo: `<command or URL to show the app working live>`.
+Demo: `<concrete live steps against the running app, API, CLI or UI (start command plus copy-pasteable actions)>`.
 
 ## Spec
 
