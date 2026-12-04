@@ -76,8 +76,8 @@ Checkpoint: <clock time or elapsed % target>
 
 | Lane | Size | Owns files | Model | Status | Branch | Done when |
 | --- | --- | --- | --- | --- | --- | --- |
-| a | M | src/core.ts, src/core.test.ts | sonnet | pending | | core spec tests pass |
-| b | M | src/api.ts, src/api.test.ts | sonnet | pending | | route tests + curl check pass |
+| a | M | src/core.ts, src/core.test.ts | opus | pending | | core state and edge-case tests pass |
+| b | M | src/api.ts, src/api.test.ts | sonnet | pending | | route tests + live check pass |
 
 ### Phase 2: <capability>
 
@@ -122,7 +122,7 @@ Keep Phase 1 as small as possible while remaining genuinely demoable end to end.
 - **Tiny / single-file work:** Do it inline on the landing branch instead of paying worktree overhead.
 - **One lane (M):** One cohesive capability (roughly 1 to 6 files including its spec tests) with no contract seam inside it. Aim for 1 to 3 lanes in Phase 1 and at most 4 lanes in flight across all phases.
 - **Disjoint files:** Two lanes that edit the same file either combine into one lane or move the shared declaration into the green scaffold. `plan_graph.py validate` checks overlaps across concurrent phases too.
-- **Model routing:** Default to `sonnet` for speed when the contract and spec behaviors are settled. Use `opus` for lanes that design shared contracts, debug tricky existing behavior, or carry state, concurrency, security or money invariants.
+- **Model routing:** Pick per lane by invariant risk, not habit. Use `sonnet` for CRUD, routes, UI wiring and settled mechanical slices. Use `opus` when a lane touches transactions, concurrency/workers, auth/crypto/security, complex queries, money or tricky existing code; debugging a wrong lane costs more time than `opus` adds.
 
 ## Existing codebases
 
