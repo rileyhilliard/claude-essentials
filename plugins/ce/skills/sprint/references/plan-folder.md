@@ -17,7 +17,7 @@ Create one folder per run inside the landing branch checkout:
 
 ```
 plans/sprint-<slug>/
-  README.md          # Spec, contracts, phase dictionary, cut line, lane tables and log
+  README.md          # Spec, contracts, phase dictionary, cut line, lane tables, log and follow-ups
   phase-1-mvp.md     # Detailed lane briefs for Phase 1 (written and approved first)
   phase-2.md         # Detailed lane briefs for Phase 2 (drafted while Phase 1 runs)
 ```
@@ -93,14 +93,18 @@ Checkpoint: <clock time or elapsed % target>
 
 ## Log
 
-Phase merges, tags, cut lanes, accepted assumptions, and async review findings (fixed, or rejected with a reason).
+Phase merges, tags, cut lanes, accepted assumptions, and review findings (fixed, rejected or downgraded, with a reason). Log lines are committed with the next landing commit, not on their own.
+
+## Follow-ups
+
+Review findings tagged `follow-up`, one line each with file:line. They lead the next phase's brief and go in the walkthrough report.
 ```
 
 Add `Scaffold: <sha>` under a phase heading only when its green base commit is ready for lanes to branch from, and let `plan_graph.py tag` write `Tag: <tag>`. Leaving `Owns files` blank on Phase 2 until `phase-2.md` is written passes `plan_graph.py validate` as long as Phase 2 has no `Scaffold:` line yet.
 
 ## Phase brief file (`phase-1-mvp.md`, `phase-2.md`)
 
-Keep each brief short enough to write in under two minutes and clear enough that a builder finishes without asking questions. Six fields per lane:
+Keep each brief short enough to write in under two minutes and clear enough that a builder finishes without asking questions. Six fields per lane, plus an optional Review line:
 
 ```markdown
 # Phase 1 (MVP) Briefs
@@ -113,6 +117,7 @@ Keep each brief short enough to write in under two minutes and clear enough that
 - **Quick proof:** The focused tests to write in the lane's owned test files (plus any one-line manual command like a curl or CLI run) that prove the spec works.
 - **Out of scope:** What this lane should leave alone, including polish or later-phase work.
 - **Done when:** Filtered test command and typecheck pass, and `plan_graph.py check-lane` is clean.
+- **Review:** `lane`, with a one-line reason, only for auth, a data migration, a saved-file format or a public API contract, where a mistake found at the phase end is expensive. Leave it out otherwise; the phase review covers the lane.
 ```
 
 ## Sizing lanes and routing models

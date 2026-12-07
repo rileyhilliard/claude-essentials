@@ -1,6 +1,6 @@
 ---
 name: sprint
-description: Builds something end to end against a tight clock, optimizing for a working MVP fast on a branch that stays demoable at every commit. Runs a fast grill and parallel repo recon, creates a plan folder with a README phase dictionary and explicit cut line, gets early approval on the MVP, dispatches parallel worktree lanes that prove their spec with quick tests, merges each green lane immediately for live demos while running quick background code reviews and landing fixes asynchronously, and iterates on later phase plans while earlier phases build. Use for "/ce:sprint <prompt>", 60-minute live coding interviews, timeboxed builds, prototypes and live demos. For production depth, use deliver.
+description: Builds something end to end against a tight clock, optimizing for a working MVP fast on a branch that stays demoable at every commit. Runs a fast grill and parallel repo recon, creates a plan folder with a README phase dictionary and explicit cut line, gets early approval on the MVP, dispatches parallel worktree lanes that prove their spec with quick tests, merges each green lane immediately for live demos, runs one background code review per phase and lands its fixes asynchronously, and iterates on later phase plans while earlier phases build. Use for "/ce:sprint <prompt>", 60-minute live coding interviews, timeboxed builds, prototypes and live demos. For production depth, use deliver.
 argument-hint: "<what to build> [timebox, e.g. 45m]"
 disable-model-invocation: true
 ---
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 If the repo has its own `.claude/rules/` or `CLAUDE.md` guidance on branching, testing or review, follow that where it conflicts with this file.
 
-The goal is an **always-green landing branch** where the MVP ships fast and every later slice merges ready to demo, while parallel lanes build and background reviews harden what just landed. Your role in this session is **planner, orchestrator and validator**: run the fast grill, own the plan folder and cut line, get early MVP approval, delegate feature lanes and reviews to background subagents, verify and merge green work onto the landing branch, and keep this thread free to iterate on later phases or demo live with the user. Implement directly in this session only for thin green scaffolds, tiny inline fixes, or single-lane small work with no parallel phases.
+The goal is an **always-green landing branch** where the MVP ships fast and every later slice merges ready to demo, while parallel lanes build and a background review of each finished phase hardens what just landed. Your role in this session is **planner, orchestrator and validator**: run the fast grill, own the plan folder and cut line, get early MVP approval, delegate feature lanes and reviews to background subagents, verify and merge green work onto the landing branch, and keep this thread free to iterate on later phases or demo live with the user. Implement directly in this session only for thin green scaffolds, tiny inline fixes, or single-lane small work with no parallel phases.
 
 ## Bundled files (relative to this skill's directory)
 
@@ -20,6 +20,7 @@ Resolve every path below against this skill's directory, not the target reposito
 | [references/prompts.md](references/prompts.md) | Read before your first subagent dispatch (Step 1 or 3) | Exact dispatch prompts carrying worktree branch setup and `builder` speed overrides |
 | [references/plan-folder.md](references/plan-folder.md) | Read at Step 2 (skip for 1-lane small work) | Exact `README.md` structure parsed by `plan_graph.py`, cut-line layout and 6-field brief template |
 | [../../shared/grill.md](../../shared/grill.md) | Read at Step 1 only if grilling is needed | Native question-tool formatting for the fast grill |
+| [../../shared/dispatch-prompts.md](../../shared/dispatch-prompts.md) | Read only for an opt-in lane review or a fix review | Its **Lane review (opt-in)** and **Fix review** prompts |
 | `../../shared/scripts/plan_graph.py` | Run, do not read (Step 2 onward) | Resolve its absolute path once; validates plans, lists ready lanes, checks diffs and writes tags |
 
 ## 0. Intake
@@ -75,16 +76,16 @@ While Phase 1 builders run in parallel, draft `plans/sprint-<slug>/phase-2.md` a
 
 Because `phase-2.md` lives in its own file, you and the user can review and refine Phase 2 (or re-scope based on live interview questions) in real time without slowing down MVP execution.
 
-## 5. Merge fast, demo immediately and review asynchronously
+## 5. Merge fast, demo immediately and review at phase ends
 
 Check every lane as soon as it reports. Do not wait for a whole phase to finish before landing a green slice, because early merges make progress visible right away.
 
 ### Landing a lane
 
 1. Run `python3 <plan_graph.py> check-lane <abs README.md> <phase>/<lane> <phase scaffold sha>`. Send the lane back only on real ownership, manifest or suppression violations.
-2. Skim the diff in under 30 seconds for scope drift, broken contracts or obvious bugs. Skip style, JSDoc and function-length nits so velocity stays high.
-3. Record `<pre-merge-sha>` (`git rev-parse HEAD`), merge with `git merge --no-ff <lane branch>` onto the landing branch, and run related tests plus typecheck/build. If the merge breaks tests or types, fix a tiny integration issue immediately or `git reset --hard <pre-merge-sha>` and send the lane back so the landing branch never stays red.
-4. Run `plan_graph.py mark <abs README.md> <phase>/<lane> merged` and record `<merged-sha>`.
+2. Read the diff against the brief in under a minute for scope drift, broken contracts, obvious bugs and tests that cannot fail. Skip style, JSDoc and function-length nits so velocity stays high. This check is the lane's review: no reviewer agent runs per lane unless the plan marks the lane `review: lane` (auth, a data migration, a saved-file format, a public API contract), in which case dispatch the **Lane review (opt-in)** prompt from [../../shared/dispatch-prompts.md](../../shared/dispatch-prompts.md) and merge after its fixes.
+3. Record `<pre-merge-sha>` (`git rev-parse HEAD`), merge with `git merge --no-ff <lane branch>` onto the landing branch, and run related tests plus typecheck/build. If the merge breaks tests or types, fix a tiny integration issue immediately, or undo it with `git merge --abort` (merge still uncommitted) or `git reset --merge <pre-merge-sha>` (merge commit made) and send the lane back so the landing branch never stays red. Don't use `git reset --hard`: it throws away uncommitted plan edits.
+4. Run `plan_graph.py mark <abs README.md> <phase>/<lane> merged` and record `<merged-sha>`. Log lines and `mark` changes are committed with the next landing commit (a merge made with `--no-commit`, a fix or a tag commit), never as a plan-only commit of their own.
 5. Post a short update in chat so the user knows what just landed and how to preview or inspect the diff right away:
 
 ```markdown
@@ -92,37 +93,42 @@ Check every lane as soon as it reports. Do not wait for a whole phase to finish 
 - Demo now: `<concrete live command, curl/CLI call or UI URL against the real app>`
 - Changed: `<files>` - <1-line core decision> (`git diff <pre-merge-sha>..<merged-sha>`)
 - Verified: `<filtered tests + typecheck result>`
-- In flight: <running lanes + background review dispatched>
+- In flight: <running lanes and reviews>
 ```
 
-6. Immediately dispatch `code-reviewer` (`model: sonnet`) in the background with the **Async lane review** prompt on `<pre-merge-sha>..<merged-sha>`. Keep landing other lanes and starting the next phase without waiting for it.
+### Handling phase and final review findings
 
-### Handling async review findings
+Use the review templates in [references/prompts.md](references/prompts.md) as written, including their finding caps and output format; override only the model. A hand-written review prompt drops the cap, and each extra finding becomes a bigger fix lane.
 
-When a background review returns, triage every finding against the code and drop anything without concrete breaking evidence:
+When a review returns, triage every finding against the code and drop anything without concrete breaking evidence. Each finding comes tagged `block` or `follow-up` (the templates define them). You may upgrade a tag freely; downgrading `block` to `follow-up` needs a one-line reason in `## Log`. Fix every `block` that holds:
 
 - If a confirmed fix is tiny (a few lines) and no running lane owns the file, apply it inline on the landing branch, run related tests + typecheck, and commit (`fix: <what>`).
 - Otherwise, if no running lane owns the files, dispatch the **Quick review fix** prompt (`builder`, `model: sonnet`) from the current landing tip, then verify green and merge onto the landing branch.
 - If a currently running feature lane owns one of those files, log the finding in `README.md` and apply it right after that lane merges so parallel worktrees do not collide.
 - Log every fixed or rejected finding in one line under `## Log` in `README.md`.
 
+Put each `follow-up` in `## Follow-ups` in `README.md`; they lead the next phase's brief and go in the walkthrough report.
+
+A fix lane's brief contains only its findings. When a fix seems to need a new mechanism the finding didn't ask for, make it its own lane or a follow-up. Fixes get one round: check each fix against its finding yourself, and when a fix diff adds behavior or touches more than a few lines, dispatch the **Fix review** prompt from [../../shared/dispatch-prompts.md](../../shared/dispatch-prompts.md) on it. There is no third round. A behavior change the user asks for after the final review gets one scoped review of its own diff with the **Final review** template and the same cap; it doesn't restart the cycle.
+
 ### Closing a phase and respecting the cut line
 
 - If one straggler lane misses its checkpoint while the rest of the phase is demoable, land the phase without it and either merge it into the next phase or mark it `cut`.
-- When all kept lanes in a phase are merged and the full gate passes, tag `<slug>-phase-N`, run `plan_graph.py tag <abs README.md> <N> <slug>-phase-N`, and remove finished lane worktrees (`git worktree remove --force <path>`) and leftover `worktree-agent-*` branches.
+- When all kept lanes in a phase are merged and the full gate passes, and more committed phases remain, dispatch `code-reviewer` (`model: opus`) in the background with the **Phase review** prompt on the phase's full diff (`<phase base sha>..HEAD`, where the base is the landing tip before the phase's scaffold commit). Don't wait for it. The last committed phase gets no phase review; Step 6's final review covers it.
+- Then tag `<slug>-phase-N`, run `plan_graph.py tag <abs README.md> <N> <slug>-phase-N`, and remove finished lane worktrees (`git worktree remove --force <path>`) and leftover `worktree-agent-*` branches. The next phase starts while the phase review runs, and its findings go to whichever lane owns the file.
 - To start the next committed phase (Phase 2), commit any thin green contract changes if needed, record the green landing tip SHA as `Scaffold: <sha>` in `README.md`, run `plan_graph.py validate` and `ready`, and dispatch its lanes.
 - **Cut line rule:** When all committed phases are tagged, stop and check the clock. Never start deferred phases (Phase 3+) automatically. If comfortable time remains before the 75% checkpoint, ask the user whether to promote the next deferred item per [references/plan-folder.md](references/plan-folder.md) or move straight to hardening and walkthrough.
 
 ## 6. Freeze, finish reviews and report
 
-At the 75% checkpoint (or when committed phases finish and no deferred work is promoted), stop starting new feature lanes. Wait for any in-flight lane reviews to finish and land their confirmed fixes. Then dispatch one fresh-context `code-reviewer` (`model: opus`) using the **Final review** template from [references/prompts.md](references/prompts.md) on the full diff (`<base-before-scaffold>..HEAD`) so cross-lane integration seams, post-merge inline glue and subtle edge cases get one deep pass. Land confirmed findings, run the full gate plus the live demo, and tag `<slug>-final`. Merge to main or push only when the user asks.
+At the 75% checkpoint (or when committed phases finish and no deferred work is promoted), stop starting new feature lanes. Wait for any in-flight phase reviews to finish and land their `block` fixes. Then dispatch one fresh-context `code-reviewer` (`model: opus`) using the **Final review** template from [references/prompts.md](references/prompts.md) on the full diff (`<base-before-scaffold>..HEAD`). It is the last phase's review as well as the pass over cross-lane seams and post-merge glue, so a one-phase sprint gets exactly this one review. Land its `block` fixes per "Handling phase and final review findings". As soon as the last fix merges, start the full gate (and any CI-equivalent runs the repo names, such as sharded or other-platform runs) in the background and write the report below while it runs. When it's green, run the live demo and tag `<slug>-final`. Merge to main or push only when the user asks.
 
 Give a walkthrough-ready report drawn from `git log` and `README.md`:
 1. **Delivered:** each landed phase, its tag, and copy-pasteable live demo steps against the running app, API, CLI or UI (not only an in-memory script).
 2. **Design and delegation:** key architectural choices, what was delegated vs kept inline, and any plan adjustments from DA or live iteration.
 3. **Validation:** tests added, plus specific bugs or edge cases caught by reviews and fixed.
-4. **Deferred / next steps:** what stayed below the cut line, known risks, and what you would ship next for production.
+4. **Deferred / next steps:** what stayed below the cut line, the `## Follow-ups` list, known risks, and what you would ship next for production.
 
 ## 7. Resuming
 
-After compaction or a restart, re-read this file and `plans/sprint-<slug>/README.md`. For any lane marked `running` whose agent is no longer live: if its branch has commits past its phase's `Scaffold:` SHA, land it through step 5 (including its async review); otherwise remove its worktree if present, `mark` it `pending`, and let `ready` dispatch it again. If all lanes in a phase are `merged` with no `Tag:` line, run the full gate, tag it, and continue.
+After compaction or a restart, re-read this file and `plans/sprint-<slug>/README.md`. For any lane marked `running` whose agent is no longer live: if its branch has commits past its phase's `Scaffold:` SHA, land it through step 5; otherwise remove its worktree if present, `mark` it `pending`, and let `ready` dispatch it again. If all lanes in a phase are `merged` with no `Tag:` line, run the full gate, tag it, and continue.

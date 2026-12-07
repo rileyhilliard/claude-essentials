@@ -12,8 +12,8 @@ Skills load on their own when a request matches their description, and each one 
 
 | Skill | What it does |
 | --- | --- |
-| [ce:sprint](plugins/ce/skills/sprint/SKILL.md) | Builds something against a tight clock on an always-green demo branch: fast grill and parallel repo recon, plan folder with a phase dictionary and explicit cut line, early MVP approval, parallel worktree lanes merged as soon as quick spec tests pass, and async background code reviews that land fixes without disrupting live demos |
-| [ce:deliver](plugins/ce/skills/deliver/SKILL.md) | Takes a plan, RFC or feature to production-ready code on main: plan critique against the code, contracts scaffold, parallel lanes landed and tagged per phase, a review of every lane, a capped final review, and a local merge after approval. Pushes only when asked |
+| [ce:sprint](plugins/ce/skills/sprint/SKILL.md) | Builds something against a tight clock on an always-green demo branch: fast grill and parallel repo recon, plan folder with a phase dictionary and explicit cut line, early MVP approval, parallel worktree lanes merged as soon as quick spec tests pass, and one background code review per phase that lands fixes without disrupting live demos |
+| [ce:deliver](plugins/ce/skills/deliver/SKILL.md) | Takes a plan, RFC or feature to production-ready code on main: plan critique against the code, contracts scaffold, parallel lanes landed and tagged per phase, one capped review per phase with the last one covering the whole diff, lane reviews only where the plan asks, and a local merge after approval. Pushes only when asked |
 | [ce:post-mortem](plugins/ce/skills/post-mortem/SKILL.md) | Reviews one session or many and turns friction into concrete changes to docs, config, skills and tests |
 | [ce:writer](plugins/ce/skills/writer/SKILL.md) | Voice guide with eleven personas (engineer, architect, PM, data journalist, UX writer and others) plus a catalog of AI rhetorical tells |
 | [ce:structuring-articles](plugins/ce/skills/structuring-articles/SKILL.md) | Journalistic story structures (WSJ Formula, Inverted Pyramid, Hourglass, Tick-Tock and more) for long-form pieces |

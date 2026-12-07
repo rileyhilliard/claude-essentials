@@ -24,11 +24,11 @@ plan ─> validate ─> scaffold ─> phase 1 ─┬─> phase 2 ─> phase 4 �
 
 inside a phase:
   scaffold commit ─> lane a ─┐
-                     lane b ─┼─> each lane landed as it reports ─> gate ─> tag <slug>-phase-N
+                     lane b ─┼─> each lane landed as it reports ─> gate ─> phase review ─> tag <slug>-phase-N
                      lane c ─┘
 ```
 
-A lane is one brief handed to one subagent, which works in its own worktree and branch on files no other running lane touches. Lanes are grouped into phases, and each phase adds one demoable capability. A phase's `Depends on` line names the phases it builds on: a phase depends on another if it imports, extends or demos on top of that phase's code, or if it needs one of that phase's files. It can start once every one of them is tagged and its own scaffold is committed. Phase 1 always runs alone. The landing branch is where phases merge, and the gate is the full test suite plus typecheck and build, if any.
+A lane is one brief handed to one subagent, which works in its own worktree and branch on files no other running lane touches. Lanes are grouped into phases, and each phase adds one demoable capability. A phase's `Depends on` line names the phases it builds on: a phase depends on another if it imports, extends or demos on top of that phase's code, or if it needs one of that phase's files. It can start once every one of them is tagged and its own scaffold is committed. Phase 1 always runs alone. The landing branch is where phases merge, and the gate is the full test suite plus typecheck and build, if any. The last phase has no phase review of its own: the final review covers it along with everything else.
 
 The plan file is the state store. Every lane's status and branch, every phase's scaffold SHA and tag, and every accepted choice and review decision live there, so a resumed run reads the plan instead of reconstructing state from git.
 
@@ -85,7 +85,7 @@ The scaffold mechanics assume new code. In an existing codebase:
 - A lane that needs a new dependency gets it from the scaffold: add it to the manifest and lockfile there, since `check-lane` rejects a lane that edits them. Read each lane's brief for new imports when planning the scaffold.
 - When a lane adds files, register them in every config that lists files or directories (lint overrides, tsconfig includes, test setup, barrels) in the scaffold, or give that config to exactly one lane's Owns. Otherwise `check-lane` rejects the lane that has to touch it.
 - A lane may edit existing tests it owns when the plan says the behavior changes. Its brief names which tests change and why.
-- Each lane's Owns files includes one new regressions test file (for example `<module>-regressions.test.ts`) next to the tests it may not edit. A lane review's fixes get their failing cases there, so a fix is never merged without a test because the lane's test files are read-only.
+- Each lane's Owns files includes one new regressions test file (for example `<module>-regressions.test.ts`) next to the tests it may not edit. Review fixes in that lane's code get their failing cases there, so a fix is never merged without a test because the lane's test files are read-only.
 - When the scaffold changes an existing contract (adds a union member, renames an export, changes a signature), run the typecheck on the scaffold commit before dispatch. Fix each file it flags in the scaffold, or add it to exactly one lane's Owns, so no lane stops mid-run on a file it can't edit. When the change breaks many existing tests or callers that the scaffold's own code already satisfies (a test helper replaces a query used in nine files), moving them over is a mechanical migration lane on sonnet, dispatched with the phase's other lanes and owning those files, not scaffold work. The typecheck won't catch behavior that depends on the change, such as tests that walk a menu by position, so grep for those too.
 
 ## plan_graph.py
@@ -137,11 +137,11 @@ While lanes run, do the phase's inline work, then write briefs and test-case lis
 | --- | --- | --- |
 | Lane | While working | Tests for its own files, filtered |
 | Lane | Before reporting | Filtered tests, typecheck, `check-lane` |
-| Fixer (review or boundary findings) | Before reporting | Tests for the files it touched, filtered, plus any guard tests the plan names, typecheck |
+| Fixer (review findings) | Before reporting | Tests for the files it touched, filtered, plus any guard tests the plan names, typecheck |
 | You | Each phase landing | Full gate |
 | You | End of run | Full gate plus the demo |
 
-Every agent that writes or changes tests (you in the scaffold, test-writing lanes, implementation lanes adding regressions tests, fixers) writes them to the `writing-tests` skill: behavior through the real dependencies, whole-result assertions, condition waits instead of sleeps, and each new test seen failing for the right reason. `builder` and `code-reviewer` preload it; any other dispatch, such as a plain subagent or a Codex delegate, says in its prompt to load it first. A lane delegated to another coding agent through a CLI (Codex, for example) gets the same brief in that tool's task format: the Entry points, Invalid inputs and Mutations fields, Owns files as its editable scope, and the filtered commands. Its review is the "Lane review" prompt, the same as any lane. A repo's own test rules win where they differ.
+Every agent that writes or changes tests (you in the scaffold, test-writing lanes, implementation lanes adding regressions tests, fixers) writes them to the `writing-tests` skill: behavior through the real dependencies, whole-result assertions, condition waits instead of sleeps, and each new test seen failing for the right reason. `builder` and `code-reviewer` preload it; any other dispatch, such as a plain subagent or a Codex delegate, says in its prompt to load it first. A lane delegated to another coding agent through a CLI (Codex, for example) gets the same brief in that tool's task format: the Entry points, Invalid inputs and Mutations fields, Owns files as its editable scope, and the filtered commands. It lands the same way as any lane, with the "Lane review" prompt only if the plan marks it `review: lane`. A repo's own test rules win where they differ.
 
 Lanes and fixers skip the full suite because the landing gate repeats it. Write the filtered commands into every dispatch, fix dispatches included: a prompt that only says "run the tests" gets the full suite, and several agents running it at once on one machine slow each other until tests time out. If the full gate takes under about 10 seconds, lanes can run it too. When the repo has a wrapper that queues or offloads test runs, put every test and typecheck command through it, yours and the lanes', and write the wrapped commands into each brief. Before starting a run, stop any earlier run of yours that is still going.
 
@@ -150,17 +150,17 @@ Lanes and fixers skip the full suite because the landing gate repeats it. Write 
 Check each lane as soon as it reports. The usual lane failures (an edit outside its files, a weakened test, an unrequested feature, a silent assumption) pass the gate, and the next phase builds on whatever merges.
 
 1. `plan_graph.py check-lane`. Any violation sends the lane back.
-2. Against the brief: nothing extra was added, no new export exists only for tests, and you accept each choice the lane reported. Log accepted choices in the plan.
+2. A short read of the diff against the brief: no scope drift or anything extra added, no broken contract, no new export that exists only for tests, no test that cannot fail, and you accept each choice the lane reported. Log accepted choices in the plan.
 3. For shape, using "Checking a lane diff" in code-shape.md. Tests don't catch these, and they compound across phases.
-4. A lane review, when the profile calls for it: dispatch `code-reviewer` in the background with the "Lane review" prompt and keep landing other lanes while it runs. This lane waits for it: triage its findings per "Reviews", and have the fixes made on the lane branch before it merges, so a merged lane never has an open review.
+4. A lane review, only when the plan marks the lane `review: lane`: dispatch `code-reviewer` in the background with the "Lane review" prompt and keep landing other lanes while it runs. This lane waits for it: triage its findings per "Reviews", and have the fixes made on the lane branch before it merges, so a merged lane never has an open review. The mark is for work where a mistake found at the phase end is expensive: auth, a data migration, a saved-file format, a public API contract. Every other lane merges on these checks plus the related tests below, and the phase review covers it.
 
 Send a lane back with the violations or findings, and let it fix its own failure first, since it has the context. If it fails again, or it's a sonnet lane that reported failing tests, made a choice you reject, or touched a contract or another lane's files, redispatch it on opus with the brief, the diff and what went wrong, since it needed judgment the routing missed. Send a lane back only while its agent is still live, or resume it with a message only if its worktree still exists (`git worktree list`). The harness removes a finished agent's worktree when it has no changes, and a resumed agent without one runs in your checkout, where its `checkout -B` moves the landing branch out from under you. Otherwise redispatch it fresh with the full prompt. Before any redispatch, remove the earlier attempt's worktree (`git worktree remove --force <path>`): a branch can be checked out in only one worktree, so setup would fail on the lane branch. Setup's `checkout -B` resets the lane branch to the sha in the prompt, so pass the scaffold sha to start over, or the lane branch's tip to keep the earlier commits.
 
-Merge each lane with `git merge --no-ff <lane branch>` into its phase's base branch once it passes, and `mark` it `merged`. Then run the tests related to the files the merge changed (`vitest related <files>`, `jest --findRelatedTests <files>`, or the test suites of the packages it touched) and the repo's lint and typecheck. A lane's filtered run covers only its own tests, so it misses a contract it tightened breaking another lane's code, or a lint-time boundary rule. This catches both in seconds, before a full gate costs minutes. Run the full gate after the phase's last merge, and fix small failures yourself.
+Merge each lane with `git merge --no-ff <lane branch>` into its phase's base branch once it passes, and `mark` it `merged`. Then run the tests related to the files the merge changed (`vitest related <files>`, `jest --findRelatedTests <files>`, or the test suites of the packages it touched) and the repo's lint and typecheck. A lane's filtered run covers only its own tests, so it misses a contract it tightened breaking another lane's code, or a lint-time boundary rule. This catches both in seconds, before a full gate costs minutes. Log lines and `mark` changes ride along with the next commit you make (stage the plan into a merge made with `--no-commit`, a fix commit or the phase commit), never a commit of their own. If those checks fail and you can't fix it in a minute, undo the merge with `git merge --abort` while it's uncommitted, or `git reset --merge <pre-merge sha>` once the merge commit exists. Unlike `git reset --hard`, both keep your uncommitted plan edits. Run the full gate after the phase's last merge, and fix small failures yourself.
 
 A merge conflict means two lanes shared a file, which `validate` should have caught. Resolve it and fix the plan.
 
-When the gate is green, commit any fixes as `phase N: fixes`, run any review the profile puts before the tag and land its fixes, run the demo, create the git tag `<slug>-phase-N` (the plan file's slug, so a second plan in the same repo doesn't collide with the first one's `phase-1`), run `plan_graph.py tag`, and remove the phase's lane worktrees and the `worktree-agent-*` branches their isolation created, which setup's `checkout -B` leaves behind. Then tell the user in one line what the phase adds and how to try it (see "Manual QA"). Tags are the demo points; commits between them may be red.
+When the gate is green, commit any fixes as `phase N: fixes`, dispatch the phase review the profile calls for (and, when the profile says it blocks, wait for it and land its fixes), run the demo, create the git tag `<slug>-phase-N` (the plan file's slug, so a second plan in the same repo doesn't collide with the first one's `phase-1`), run `plan_graph.py tag`, and remove the phase's lane worktrees and the `worktree-agent-*` branches their isolation created, which setup's `checkout -B` leaves behind. Then tell the user in one line what the phase adds and how to try it (see "Manual QA"). Tags are the demo points; commits between them may be red.
 
 A phase on its own branch lands the same way, with its lanes merged into the phase branch. Once its gate is green there, merge the phase branch into the landing branch, run the full gate again, and tag on the landing branch.
 
@@ -178,18 +178,26 @@ Each review has one scope:
 
 | Review | Diff | Checks |
 | --- | --- | --- |
-| Lane | Phase scaffold to the lane branch | The lane against its brief |
-| Phase boundary | Before the phase's scaffold to the phase's gate-green HEAD | Contracts and module boundaries between the phase's lanes and the code they call |
-| Final | Scaffold parent to HEAD | The whole change against the plan |
+| Lane (opt-in) | Phase scaffold to the lane branch | The lane against its brief |
+| Phase | Before the phase's scaffold to the phase's gate-green HEAD | Every lane in the phase against its brief and the contracts, and the boundaries between them |
+| Final | Scaffold parent to HEAD | The whole change against the plan; it doubles as the last phase's review |
 | Fix | Pre-fix SHA to HEAD | Whether each earlier finding was fixed, and whether the fix broke anything |
 
-Use the matching prompt from dispatch-prompts.md. Each prompt sets the diff, the scope and the output format, which override `code-reviewer`'s defaults.
+Use the matching prompt from dispatch-prompts.md as written, changing only the model if you must. Each prompt sets the diff, the scope, the finding cap and the output format, which override `code-reviewer`'s defaults; a hand-written prompt drops the cap, and an uncapped review produces a fix lane too big to check.
+
+When a phase or final diff is over about 5,000 changed lines outside tests and lockfiles, split it by top-level area (for example core, storage, UI) into two to four reviewers dispatched at once, each given its paths as a pathspec and told which areas the others cover. That is still one round.
 
 A finding needs evidence. A correctness finding names the input or state that breaks and what happens; a maintainability finding names the split or rewrite that fixes it. Drop a finding without that.
 
-You triage. Check each finding against the code, then fix it or reject it with a one-line reason in the plan's Log. You have the spec, and the reviewer doesn't. When you send fixes to background `builder` agents (split by area so their files don't overlap), give each prompt the same first step as a lane, `git checkout -B <fix branch> <landing tip sha>`, since their worktrees start wherever the harness picks, which can be the remote's default branch from before the run.
+Each finding carries a tag. `block` means a user hits it in normal use; data loss, a security hole or a crash on input a user can supply; a broken invariant the repo documents; a gate or test that cannot fail or asserts the wrong thing; or a missing test for a rule the diff adds. Everything else is `follow-up`, including test cases beyond one per rule.
 
-A fix review is the only second round. It reviews the fix diff, not the whole change, and can't raise findings on code the fix didn't touch. There is no third round. Anything still open goes in the final report.
+You triage. Check each finding against the code, then fix it or reject it with a one-line reason in the plan's Log. You have the spec, and the reviewer doesn't. You may upgrade a tag freely; downgrading `block` to `follow-up` needs a one-line reason in the Log. Fix every `block` that holds. Put `follow-up` items in the plan's `## Follow-ups` list: they lead the next phase's brief and appear in the final report.
+
+A fix lane's brief contains only its findings. When a fix seems to need a new mechanism (a new module, option or state the finding didn't ask for), that mechanism becomes its own lane or a follow-up, not part of the fix. When you send fixes to background `builder` agents (split by area so their files don't overlap), give each prompt the same first step as a lane, `git checkout -B <fix branch> <landing tip sha>`, since their worktrees start wherever the harness picks, which can be the remote's default branch from before the run.
+
+Fixes get one round. When a fix diff adds behavior or touches more than a few lines, dispatch the "Fix review" prompt on it; otherwise check each fix against its finding yourself. A fix review is the only second round. It reviews the fix diff, not the whole change, and can't raise findings on code the fix didn't touch. There is no third round. Anything still open goes in the final report.
+
+A behavior change requested after the final review gets one scoped review of its own diff, with the "Final review" prompt pointed at that diff and the same cap. It doesn't restart the cycle.
 
 Leave structural cleanup to a running review instead of refactoring under it, since the refactor makes its findings stale and goes unreviewed.
 
@@ -203,7 +211,7 @@ Treat issues the user reports like review findings. One in files no running lane
 
 ## Resuming
 
-After a compaction or restart, re-read this file, the skill and the plan. The plan header names the skill and profile. For each lane marked `running` whose agent is no longer live: if its branch has commits past the phase's scaffold, land it as if it just reported, including any lane review; otherwise remove its worktree if it still exists, `mark` it `pending` and let `ready` dispatch it again. A phase whose lanes are all `merged` but which has no `Tag:` line resumes at the gate: run it, then any review the profile puts before the tag, then tag.
+After a compaction or restart, re-read this file, the skill and the plan. The plan header names the skill and profile. For each lane marked `running` whose agent is no longer live: if its branch has commits past the phase's scaffold, land it as if it just reported, including its lane review if the plan marks one; otherwise remove its worktree if it still exists, `mark` it `pending` and let `ready` dispatch it again. A phase whose lanes are all `merged` but which has no `Tag:` line resumes at the gate: run it, then any review the profile puts before the tag, then tag.
 
 ## Commits
 

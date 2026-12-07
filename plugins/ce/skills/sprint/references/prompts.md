@@ -1,13 +1,13 @@
 # Sprint Dispatch Prompts
 
-Fill in the angle-bracketed fields and dispatch each prompt in the background. Every prompt bounds scope and output so agents stay fast under a tight timebox.
+Fill in the angle-bracketed fields and dispatch each prompt in the background. Every prompt bounds scope and output so agents stay fast under a tight timebox. Use the review templates as written, finding caps and output format included; change only the model if you must.
 
 ## Contents
 
 - Repo recon
 - Sprint plan critique
 - Sprint lane
-- Async lane review
+- Phase review
 - Quick review fix
 - Final review
 
@@ -40,6 +40,7 @@ Look for, in this order:
 2. MVP minimalism: anything in Phase 1 that isn't required for the first end-to-end demo and should move to Phase 2 or below the cut line.
 3. Integration traps: missing shared contracts, shared-file collisions between parallel lanes, or ordering/migration/transaction hazards that will fail at merge time.
 4. High-impact gaps: an obvious failure mode or edge case that would break a live demo.
+5. Review marks: a `review: lane` mark on a lane that isn't auth, a data migration, a saved-file format or a public API contract, or such a lane left unmarked.
 
 Return at most five findings, most important first, each in one or two sentences naming the plan section or file:line. Skip style, documentation and speculative future-scale concerns. If the plan is sound, say so in one line.
 ```
@@ -74,30 +75,31 @@ Verification before committing:
 Report in at most six lines: what you built, test/typecheck/check-lane results, the demo or proof command, any assumption made where the brief was silent, and any outside change needed.
 ```
 
-## Async lane review
+## Phase review
 
-Dispatch `code-reviewer` (`model: sonnet`) in the background *immediately after* a lane merges cleanly onto the landing branch. It never blocks the demo or the next phase.
+Dispatch `code-reviewer` (`model: opus`) in the background once a phase's kept lanes are merged and the full gate passes, when more committed phases remain (the last phase's review is the Final review). It never blocks the tag, the demo or the next phase. When the diff outside tests and lockfiles is over about 5,000 lines, split it by top-level area into two to four reviewers dispatched at once, each given its paths as a pathspec and told which areas the others cover.
 
 ```
-Quick post-merge sprint review of lane <phase>/<lane>: `git diff <pre-merge-sha>..<merged-sha>` on branch <landing branch>.
+Sprint review of phase <N>: `git diff <phase base sha>..HEAD` on branch <landing branch>. No lane in this phase had its own review, so this is the first review of all of it.
 
-Lane brief (this is the whole spec):
-<lane brief pasted from phase-N.md>
+Read `<absolute README.md path>` for scope and contracts, and `<absolute path to phase-N.md>` for each lane's brief; those briefs are the spec. Anything under Deferred or already rejected in `## Log` is out of scope unless the code changed since.
 
 Check only real defects that matter in a live demo or real use:
-1. Correctness bugs or spec mismatches against the brief.
+1. Correctness bugs or spec mismatches against a lane's brief.
 2. Unhandled edge cases, swallowed errors, or broken failure paths.
-3. Contract/type mismatches or state, concurrency, security or money bugs.
+3. Contract/type mismatches between lanes, or state, concurrency, security or money bugs.
 4. Tests that don't actually exercise the new behavior (trivial mocks or assertions that cannot fail).
 
 Skip formatting, JSDoc/comment style, function/file length nits, accessibility sweeps, README updates and anything out of scope. Do not run lint, typecheck or the full test suite.
 
-Return at most four findings, most severe first, each as: `file:line` - concrete breaking input/state, why it fails, and the exact fix. Use this format instead of your default template. If no real defects exist, reply in one line: "Clean."
+Tag each finding `block` or `follow-up`. `block`: a user hits it in normal use; data loss, a security hole or a crash on input a user can supply; a broken invariant the repo documents; a gate or test that cannot fail or asserts the wrong thing; a missing test for a rule the diff adds. Everything else is `follow-up`, including test cases beyond one per rule.
+
+Return at most six findings, most severe first, each as: `[block|follow-up] file:line` - concrete breaking input/state, why it fails, and the exact fix. Use this format instead of your default template. If no real defects exist, reply in one line: "Clean."
 ```
 
 ## Quick review fix
 
-Dispatch `builder` (`model: sonnet`) in a background worktree when an async lane review returns confirmed defects that are larger than a quick inline edit, and when no currently running feature lane owns those files.
+Dispatch `builder` (`model: sonnet`) in a background worktree when a phase or final review returns confirmed `block` findings that are larger than a quick inline edit, and when no currently running feature lane owns those files. The brief is the findings and nothing else; a new mechanism a fix seems to need becomes its own lane or a follow-up.
 
 ```
 Fix confirmed post-merge review findings on branch <landing branch> (plan: <absolute README.md path>).
@@ -111,14 +113,14 @@ Setup, first and one command at a time:
 Findings to fix:
 <numbered list of confirmed findings with file:line and exact fix>
 
-Edit only these files: <files>. Add or tighten a focused test for each behavioral fix. Run `<filtered test command>` and `<typecheck command>`, confirm they pass, stage only your edited files by path, and commit on your branch. Do not merge, push or remove the worktree.
+Edit only these files: <files>. Fix only these findings; if one needs a new mechanism they don't describe, stop and report it instead. Add or tighten a focused test for each behavioral fix. Run `<filtered test command>` and `<typecheck command>`, confirm they pass, stage only your edited files by path, and commit on your branch. Do not merge, push or remove the worktree.
 
 Report in at most four lines: each finding fixed, tests/typecheck result, and any finding that did not hold against the code.
 ```
 
 ## Final review
 
-Dispatch `code-reviewer` (`model: opus`) once at Step 6 after all committed phases and lane-review fixes have landed.
+Dispatch `code-reviewer` (`model: opus`) once at Step 6 after all committed phases and phase-review fixes have landed. It doubles as the last phase's review.
 
 ```
 Final sprint review of the full diff: `git diff <base-before-scaffold>..HEAD` on branch <landing branch>.
@@ -126,12 +128,14 @@ Final sprint review of the full diff: `git diff <base-before-scaffold>..HEAD` on
 Read `<absolute README.md path>` for the agreed scope and cut line. Anything under Deferred or already rejected in `## Log` is out of scope unless the code changed since.
 
 Check only real defects that matter in a live demo or real use:
-1. Cross-lane integration bugs, contract mismatches and post-merge inline glue that per-lane reviews did not see.
+1. Cross-lane integration bugs, contract mismatches and post-merge inline glue that phase reviews did not see, and correctness against the brief for the last phase's lanes, which had no phase review.
 2. Query scoping, state, concurrency, security, resource-leak or data-integrity bugs.
 3. Unhandled malformed inputs, boundary conditions, swallowed errors or broken failure paths.
 4. Missing corner-case tests where a real bug could hide behind a single-entity happy-path test.
 
 Skip formatting, JSDoc/comment style, function/file length nits, documentation and anything below the cut line. Do not run lint, typecheck or the full test suite.
 
-Return at most six findings, most severe first, each as: `file:line` - concrete breaking input/state, why it fails, and the exact fix. Use this format instead of your default template. If no real defects exist, reply in one line: "Clean."
+Tag each finding `block` or `follow-up`. `block`: a user hits it in normal use; data loss, a security hole or a crash on input a user can supply; a broken invariant the repo documents; a gate or test that cannot fail or asserts the wrong thing; a missing test for a rule the diff adds. Everything else is `follow-up`, including test cases beyond one per rule.
+
+Return at most six findings, most severe first, each as: `[block|follow-up] file:line` - concrete breaking input/state, why it fails, and the exact fix. Use this format instead of your default template. If no real defects exist, reply in one line: "Clean."
 ```

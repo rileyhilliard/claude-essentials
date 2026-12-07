@@ -25,8 +25,8 @@ Both agents read the same `skills/` tree; only the manifests are per agent. Clau
 
 | Skill | Purpose |
 | --- | --- |
-| sprint | Timeboxed builds and live interviews on an always-green branch: fast grill + parallel recon, plan folder with phase dictionary and cut line, early MVP approval, parallel lanes merged as soon as quick spec tests pass, async background reviews and fixes |
-| deliver | Plan, RFC or feature to production-ready code on main: DA against the code, contracts scaffold, lanes landed per phase with lane reviews, capped final review, merge after approval |
+| sprint | Timeboxed builds and live interviews on an always-green branch: fast grill + parallel recon, plan folder with phase dictionary and cut line, early MVP approval, parallel lanes merged as soon as quick spec tests pass, one background review per phase with capped, tagged findings |
+| deliver | Plan, RFC or feature to production-ready code on main: DA against the code, contracts scaffold, lanes landed per phase, one review per phase (the last is the final review over the whole diff), opt-in lane reviews, merge after approval |
 | post-mortem | Session and multi-session reviews; `scripts/extract-friction.py` builds the transcript digest |
 | writer | Voice guide, eleven personas, AI-tell catalog in `references/forbidden-patterns.md` |
 | structuring-articles | Story structures for long-form prose |

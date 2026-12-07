@@ -59,6 +59,7 @@ Test cases: one line per behavior and edge case, including every edge case the s
 - Decisions already made: answers from the grill and assumptions that touch this lane.
 - Out of scope: what the lane must not add, including things a reasonable engineer might add unprompted.
 - Done when: the tests that must pass and the commands that prove it.
+- Review: `lane`, with a one-line reason, only for work where a mistake found at the phase end is expensive (auth, a data migration, a saved-file format, a public API contract). Leave the line out otherwise; the phase review covers the lane.
 
 (One brief per lane. A test-writing lane lists its test files under Owns files, and its behavior list is the test cases to write.)
 
@@ -76,7 +77,11 @@ Checkpoint: <time, sprint only>
 
 ## Log
 
-Phase tags, cut lanes, accepted lane choices, review and QA findings and what happened to each (fixed, or rejected with a reason).
+Phase tags, cut lanes, accepted lane choices, review and QA findings and what happened to each (fixed, rejected or downgraded, with a reason). Log lines are committed with the next landing commit, not on their own.
+
+## Follow-ups
+
+Review findings tagged `follow-up`, one line each with file:line. They lead the next phase's brief and go in the final report.
 ```
 
 Add a phase's `Scaffold: <sha>` line when its scaffold is committed, and let `plan_graph.py tag` write its `Tag:` line. Don't add either early: the script treats a phase with the line as scaffolded or tagged. Owns files is what a lane may edit, disjoint across lanes that can run at the same time. Paths are comma-separated and repo-relative, optionally in backticks; a trailing `/` means a whole directory; globs aren't allowed. Tests lists test files the lane must pass and may not edit. Reads is the contracts plus at most two pattern files. Status is `pending`, `running`, `merged` or `cut`. Size and Model follow "Sizing lanes" and "Choosing a lane's model" in lane-dag.md.
