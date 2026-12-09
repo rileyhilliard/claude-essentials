@@ -82,6 +82,8 @@ afterEach(() => {
 })
 ```
 
+A held clock moves only the timers it fakes. Real work (a dynamic import, font loading, a network call) runs at its own pace, so a test that jumps held time past a timeout must first wait for that work to finish, or the timeout fires before the work could have. Switching back to real timers mid-test discards every timer still pending, including ones the code under test scheduled (a reconnect, a retry), so keep the clock held until cleanup unless discarding them is the point.
+
 **Use async timer APIs to prevent deadlocks:**
 
 ```typescript
