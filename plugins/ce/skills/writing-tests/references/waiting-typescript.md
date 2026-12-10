@@ -82,6 +82,10 @@ afterEach(() => {
 })
 ```
 
+`advanceTimers: true` lets held time follow the wall clock so library waits can't deadlock, but it also makes what has run depend on how fast the host is. Vitest browser mode does the same thing implicitly: `expect.element`, `expect.poll` and element commands (`click`, `hover`, `fill`) advance held timers in real time while they wait. For a result that doesn't depend on the host, step the clock yourself (`advanceTimersByTimeAsync`, `advanceTimersToNextTimerAsync`) to the point the assertion needs, and between that step and the assertion act with commands that don't wait (keyboard input, synchronous queries and dispatches).
+
+Check timing only where a delay is a contract a user or caller relies on (a debounce, an autosave after 350 ms, a carousel that holds while focused), and check it on both sides: nothing before the delay, the result after it. Never assert a midpoint (an animation frame, a tooltip half-shown); a test that only pins choreography costs more in flakes than it protects.
+
 A held clock moves only the timers it fakes. Real work (a dynamic import, font loading, a network call) runs at its own pace, so a test that jumps held time past a timeout must first wait for that work to finish, or the timeout fires before the work could have. Switching back to real timers mid-test discards every timer still pending, including ones the code under test scheduled (a reconnect, a retry), so keep the clock held until cleanup unless discarding them is the point.
 
 **Use async timer APIs to prevent deadlocks:**

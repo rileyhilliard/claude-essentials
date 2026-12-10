@@ -46,6 +46,8 @@ Mock only what you don't own or can't control: external HTTP APIs, third-party s
 | Test-only methods in production code | Put helpers in test utilities |
 | `sleep(500)` before an assertion | Wait for the condition (`findBy`, `waitFor`, Playwright auto-wait, polling helpers) |
 | Asserting internal state | Assert observable output |
+| A retry loop around an action (`waitFor(() => { hover(); expect… })`) or a shorter timeout | Find the race and remove it; a retry hides it until a slower host |
+| Asserting a moment inside a delay or animation | Assert before and after a delay that is a contract; cut assertions on choreography |
 
 ## Cover behavior realistically
 
