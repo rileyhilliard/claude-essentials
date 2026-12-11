@@ -12,6 +12,7 @@
 - [Auto-waiting](#auto-waiting)
 - [Web-first assertions](#web-first-assertions)
 - [Network waiting](#network-waiting)
+- [Proving something did not happen](#proving-something-did-not-happen)
 - [Custom polling](#custom-polling)
 
 **Anti-patterns:**
@@ -214,6 +215,31 @@ const response = await page.waitForResponse(
     response.status() === 200
 )
 ```
+
+## Proving something did not happen
+
+An absence check passes trivially if it looks too early, too briefly or in the wrong place. To prove a lazy chunk loads only on hover, record requests as they start, for the whole test, and assert the ordered log around a marker:
+
+```typescript
+const log: string[] = []
+page.on('request', (request) => log.push(new URL(request.url()).pathname))  // 'request', not 'response'
+
+await page.goto('/')
+await expect(trigger).toBeVisible()
+// let idle callbacks run, so a preload scheduled on idle shows up before the marker
+await page.evaluate(() => new Promise<void>((resolve) => requestIdleCallback(() => resolve())))
+
+log.push('hover')
+await trigger.hover()
+await expect.poll(() => log.filter(isSearchChunk).length).toBe(2)
+expect(log.filter((entry) => entry === 'hover' || isSearchChunk(entry))).toEqual([
+  'hover',
+  '/search-dialog.js',
+  '/pagefind.js',
+])
+```
+
+The same shape works for anything that must not happen before an action: push a marker, act, and assert the whole sequence. For an element that must disappear, check it is present first in the same scope.
 
 ## Custom polling
 

@@ -35,7 +35,7 @@ When the dispatch prompt sets a diff range, a review scope, a findings limit or 
    - **Reinventing the wheel**: Flag custom implementations when established patterns, libraries, or language features already solve the problem
    - **Over-engineering**: Flag unnecessary abstractions, premature generalization, or complexity not justified by requirements
    - **Dead code**: Unreachable paths, unused imports/variables, commented-out code
-   - **Testing**: Coverage for new functionality, test quality
+   - **Testing**: Coverage for new functionality, test quality. When the diff adds, changes, moves or deletes tests, read `writing-tests`' `references/reviewing-tests.md` and follow its checks, including re-running a sample of the claimed breaks
    - **Type Safety**: Proper typing (if applicable), avoiding `any`, type assertions
    - **Architecture**: Pattern alignment, separation of concerns, API design
 

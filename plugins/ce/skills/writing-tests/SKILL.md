@@ -48,6 +48,10 @@ Mock only what you don't own or can't control: external HTTP APIs, third-party s
 | Asserting internal state | Assert observable output |
 | A retry loop around an action (`waitFor(() => { hover(); expect… })`) or a shorter timeout | Find the race and remove it; a retry hides it until a slower host |
 | Asserting a moment inside a delay or animation | Assert before and after a delay that is a contract; cut assertions on choreography |
+| Building the expected value with the code under test (`expect(label).toBe(formatDate(d))`) | Write the expected value as a literal, or compute it independently of the product; a test that asks the code what it should return can't fail |
+| An absence check where the thing could never appear: the wrong scope, text no code produces any more, a request log read before the request could start | Show it present first, scope the check to where it would appear, and keep watching past the moment it would happen |
+| Faking a global (system time, `fetch`, a module) because the code ignores the clock or client it was given | Fix the injection in the product, then drive the injected one |
+| Instrumenting internals to know when to assert (wrapping the implementation's promises, counting its storage transactions) | Observe at a public interface, or assert a result that already implies it (a revision number, an ordered request log) |
 
 ## Cover behavior realistically
 
@@ -79,7 +83,18 @@ A test that passes whether or not the behavior works protects nothing, and it re
 - Watch every new test fail once. Break the behavior it covers (revert the fix, delete the rule, invert the condition), run the test, confirm it fails with the message you expect, then restore the code. A test that stays green isn't testing the change.
 - Run every new test alone once, by name. A test that passes only after the tests before it depends on what they left behind (loaded modules, fonts, a warmed cache, stored rows), and it fails whenever a shard or a filter separates them.
 - When a test fails, or the state it needs is refused or can't be reached through real steps, find out whether the product is wrong before touching the test. Fix the product when it is. Never change a fixture, add a setup step a user wouldn't take, or pick different input so the test steps around the behavior; that turns a bug into a passing test. Change the test only when the behavior it asserts is no longer the intended one, and say so.
+- Test a layer with collaborators that don't do its job for it. If the store already strips a field, a test that the route strips it must run against a store that doesn't, or it passes with the route's code removed. When the same rule is enforced on several paths, each path needs a test that fails when that path alone forgets it.
 - Assert the whole observable result, not just the part you expected: the full response or decoded output, the exact set of findings or errors, both output streams and the exit status. Check that nothing extra happened too: no unexpected output, writes or calls to the outside. A substring or a single field passes when the rest is wrong.
+
+## Where a test goes
+
+A suite stays navigable when a feature's coverage is in one obvious place, and stays small when nobody adds a test that already exists.
+
+- Before adding a test, search the test trees for the behavior's visible text, error message and operation name. If it is already asserted, extend that test rather than writing a second one.
+- Put a regression case in the feature's own test file, under a `describe` for the behavior if that helps, not in a separate regressions file. Sidecar files scatter one feature's coverage across names nobody searches for.
+- Give each test file a name unique in the repo and specific to the feature, so a search for the feature lands on it.
+- When UI or an endpoint calls a pure helper (ranking, formatting, parsing, mapping a status to a sentence), test the helper beside it at the unit layer and keep one row per path in the behavior test. Rows that differ only in the helper's input belong in the helper's test.
+- When you move a check to a cheaper layer, make sure it can still fail there: a unit environment may lack a global the code catches errors from (storage, `location`), so every row passes vacuously unless the test provides it.
 
 ## Keep tests fast
 
@@ -91,6 +106,8 @@ A slow test is a flaky test waiting for a busy machine: the suite runs in parall
 - Test a shared artifact (a template, a wrapper, a config shape) once, not once per consumer of it.
 - Give each slow case its own row, and size any explicit timeout from the work it covers.
 - Wait for every child process and server a test starts before its cleanup runs.
+- Do expensive harness work once per thing it checks, not once per row: a shared helper that repeats a step for every row of a table, or replays a growing prefix for every case, multiplies its cost by the table's size.
+- Profile before optimizing a slow browser suite. Framework development builds and per-click actionability checks can cost more than the setup everyone suspects.
 
 Check the cost when you add tests: run the file with per-test durations shown and look at the slowest. [references/slow-tests.md](references/slow-tests.md) has the patterns in detail and how to catch them in the suite.
 
@@ -106,3 +123,4 @@ Check the cost when you add tests: run the file with per-test durations shown an
 | Tests that pass alone and fail in the suite, or fail intermittently | [references/flaky-tests.md](references/flaky-tests.md) |
 | Slow tests, or tests that time out only under load or on CI | [references/slow-tests.md](references/slow-tests.md) |
 | How many tests a behavior needs, trimming a suite that repeats itself, sharding a slow one | [references/test-value.md](references/test-value.md) |
+| Reviewing a test diff, especially one a delegated agent wrote | [references/reviewing-tests.md](references/reviewing-tests.md) |

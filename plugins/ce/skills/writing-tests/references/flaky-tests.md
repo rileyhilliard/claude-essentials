@@ -37,6 +37,22 @@ async def db_session(db_engine):
         await conn.rollback()
 ```
 
+## Patterns that flake later
+
+Each of these passes on the machine and day it was written:
+
+| Pattern | Fails when | Instead |
+| --- | --- | --- |
+| A real-time window in the test (a session that expires one second from now, then an assertion that it is still open) | Setup on a slow runner takes longer than the window | Inject the clock and step it to just before and just after the boundary |
+| Arithmetic on wall time under a held clock (`advance(3000 - (Date.now() - start))`) | The host's speed decides how much held time already passed | Step the held clock to exact points and act with commands that don't advance it |
+| Dates built from "now" and compared as text | The run crosses midnight, or the host is in another time zone | Use a fixed timestamp, and format the expected text independently of the product |
+| A failed dynamic import or load cached for the module's lifetime, so its tests must "run last" | A shard, a filter or a new test changes the order | Put each module state in its own file, where the runner gives it a fresh module graph |
+| A fake upstream on a real local port (`localhost:11434`, `localhost:5432`) | A developer runs that service, and a missed stub reaches it | Use a reserved name that can't resolve (`assistant.test`, `.invalid`) |
+| A wall-clock threshold (median under 200 ms, frames per second) | The runner is slower or busier than the author's machine | Assert the functional result; report timings from a script that doesn't gate |
+| Polling for a short CSS animation or transition state | The state ends before the poll sees it | Pause only that animation, and end it with its real end event |
+| A network lull (`networkidle`) as proof that nothing loaded | A request starts after the lull | Log requests for the whole test and assert the ordered log around a marker |
+| Host differences: scrollbars, fonts, device scale, locale | The test moves to a runner on another platform | Pin the difference once for the whole project in its setup file, not in one test |
+
 ## Races
 
 Replace sleeps with waits on the observable condition. See [waiting-typescript.md](waiting-typescript.md) and [waiting-python.md](waiting-python.md).

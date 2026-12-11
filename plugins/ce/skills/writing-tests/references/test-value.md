@@ -24,6 +24,28 @@ Before deleting tests, measure what each one protects rather than going by its n
 
 When a rewrite replaces whole test files, also list what each deleted file asserted and name the test that now covers it. A check over a whole inventory (every route has auth, every package wires its hooks once) is the easiest to lose, because no mutation of a single artifact shows it missing.
 
+## Tests that protect nothing on their own
+
+Ask of each candidate: what real bug would make this test fail that no other test catches? If you can't name one, delete it. The usual shapes:
+
+- A constant restated as a literal, unless a consumer depends on the exact set (a reverse lookup, a URL other tests fake) and nothing else pins it.
+- A prop passed straight through to a library component (a placeholder, a disabled flag, autofocus), when real screens already assert the effect.
+- Library or framework behavior rather than your code, and assertions the type checker already guarantees.
+- A negative check for text or controls that no code produces any more: it passed the day the feature was removed and will pass forever.
+- An old feasibility proof (it runs under this runtime) once a real test exercises the same path.
+
+In a disciplined suite these are rare; overlap between tests at different layers costs far more. Look for both.
+
+## Moving coverage to a cheaper layer
+
+A browser or end-to-end test that runs many rows through the same UI path is paying the full setup for each one to vary the input of a function. Keep one row per path at the higher layer for the wiring and move the variation to a unit test of the function. When the higher-layer test is the only place a value travels through real inference (an imported cell's format reaching a ranking, say), keep that row too; the unit test takes the input as given.
+
+When a case moves, its assertions move with it. List them before deleting, add any the keeper lacks, and keep the interface: a check on what a caller sees stays on what a caller sees.
+
+When a suite runs the same tests on two projects (desktop and phone, two browsers), skip a case on one only after reading that the behavior can't differ there. Layout, touch, focus and no-script rendering usually do.
+
 ## When a valuable suite is slow
 
 Cost alone isn't a reason to delete a test that guards a behavior. Remove its wasted work first ([slow-tests.md](slow-tests.md)), then run the suite in parallel: shard it across CI jobs (`vitest --shard=1/4`, `pytest -n auto` or splits per job, one `go test` package set per job), with one required check that passes only when every shard did.
+
+File-count sharding leaves one shard far slower when file durations vary. Shard by recorded duration instead: keep a checked-in timing file keyed by project and path (paths repeat across projects), refreshed from a CI run, with unknown files spread evenly. When each CI job computes its own shard, sort the input by a stable key before bin-packing, or two jobs can disagree and both run or both skip a file.
