@@ -51,6 +51,8 @@ Each of these passes on the machine and day it was written:
 | A wall-clock threshold (median under 200 ms, frames per second) | The runner is slower or busier than the author's machine | Assert the functional result; report timings from a script that doesn't gate |
 | Polling for a short CSS animation or transition state | The state ends before the poll sees it | Pause only that animation, and end it with its real end event |
 | A network lull (`networkidle`) as proof that nothing loaded | A request starts after the lull | Log requests for the whole test and assert the ordered log around a marker |
+| Watching for "nothing changed" (a mutation observer, a request log) from the moment one part settled, while others still mount, load fonts or animate | The rest finishes during the watch on a slow host | Start watching once every part has settled: all drawn, fonts loaded, no running animations; see the watch fail under a break that does change something |
+| A fixed id, token or name in a test harness that keys a map shared across workers or files | Two tests pick the same constant and one acts on the other's resource | Generate it per test, and read the current value wherever it is used later |
 | Host differences: scrollbars, fonts, device scale, locale | The test moves to a runner on another platform | Pin the difference once for the whole project in its setup file, not in one test |
 
 ## Races
