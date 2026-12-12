@@ -1,6 +1,6 @@
 ---
 name: writing-tests
-description: Writes behavior-focused tests using the Testing Trophy model with real dependencies and minimal mocking. Use when writing or reviewing tests, choosing between unit, integration and E2E, deciding what to mock, replacing sleeps with proper waits, fixing flaky tests that fail only alongside other tests, speeding up slow tests that time out under load or on CI, or trimming a suite whose tests repeat each other.
+description: Writes behavior-focused tests using the Testing Trophy model with real dependencies and minimal mocking, with references per stack (TypeScript and browser, Python, Go). Use when writing, changing or reviewing tests in any language, including a regression test for a bug fix even when the user doesn't say "test"; choosing between unit, integration and E2E; deciding what to mock; replacing sleeps with proper waits; fixing flaky tests that fail only alongside other tests; speeding up slow tests that time out under load or on CI; or trimming, merging or moving tests in a suite that repeats itself.
 ---
 
 If the current repo has its own testing rules or skills (check .claude/rules/ and the repo CLAUDE.md), those take precedence. Apply this skill where they're silent.
