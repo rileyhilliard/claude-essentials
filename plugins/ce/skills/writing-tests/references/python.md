@@ -13,6 +13,7 @@ Language-specific patterns for testing Python applications with `pytest`, `httpx
 - [Table-Driven Tests (Parametrize)](#table-driven-tests-parametrize)
 - [Tooling Quick Reference](#tooling-quick-reference)
 - [Property-Based Testing (Hypothesis)](#property-based-testing-hypothesis)
+- [Isolating the database per test](#isolating-the-database-per-test)
 
 ## Pytest Configuration (`pyproject.toml`)
 
@@ -207,3 +208,30 @@ def test_addition_properties(x, y):
     # Commutative property
     assert add(x, y) == add(y, x)
 ```
+
+## Isolating the database per test
+
+Roll back a savepoint after each test (SQLAlchemy async):
+
+```python
+@pytest.fixture
+async def db_session(db_engine):
+    async with db_engine.connect() as conn:
+        await conn.begin()
+        await conn.begin_nested()
+        # yield a session bound to conn
+        await conn.rollback()
+```
+
+Find a test that pollutes the next one by running the suite in a fixed random order (`pytest -p randomly -p 'randomly_seed=…'`) and bisecting.
+
+One database per worker under `pytest-xdist`:
+
+```python
+# pytest-xdist: one database per worker
+@pytest.fixture(scope="session")
+def database_url(worker_id):
+    return "postgresql://localhost/test" if worker_id == "master" else f"postgresql://localhost/test_{worker_id}"
+```
+
+Confirm a flaky fix with many parallel repeats: `pytest --count=20 -n auto` (pytest-repeat and xdist).

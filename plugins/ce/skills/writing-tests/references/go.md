@@ -11,6 +11,7 @@ Language-specific patterns for testing Go applications using the standard librar
 - [Native Fuzzing](#native-fuzzing)
 - [HTTP Handlers with httptest](#http-handlers-with-httptest)
 - [Tooling Quick Reference](#tooling-quick-reference)
+- [Waiting](#waiting)
 
 ## The Pragmatic Assertion Strategy
 
@@ -254,3 +255,17 @@ func TestHandleHealth(t *testing.T) {
 | **testcontainers**  | Infrastructure | Database/Cache integration tests.               |
 | **httptest**        | HTTP           | Testing API handlers without starting a server. |
 | **testing.F**       | Fuzzing        | Robustness testing for inputs/parsers.          |
+
+## Waiting
+
+Wait for the condition, never `time.Sleep` before an assertion. Poll with a deadline and say what you were waiting for:
+
+```go
+require.Eventually(t, func() bool {
+    job, err := store.Job(ctx, id)
+    return err == nil && job.Status == "done"
+}, 5*time.Second, 20*time.Millisecond, "job %s never finished", id)
+```
+
+Bound every blocking call in a test with a context deadline (`ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)`) so a hang fails with a message instead of stalling until `go test`'s global timeout. For time-based logic, inject a clock and step it rather than waiting in real time.
+

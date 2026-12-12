@@ -11,6 +11,28 @@ Test what a user or caller can observe, using real dependencies, so tests surviv
 
 The check for any test: a refactor that improves the code without changing what the app does must leave it passing, so the same test proves the behavior is unchanged before and after. A test that breaks on such a refactor hard-codes or stubs an assumption about the internals, which is the usual failure of unit tests.
 
+## Read before you start
+
+This file is the core and applies to every task. The references below are not optional extras: open each one the task calls for before you write or change a test, and name the ones you read when you hand the work off.
+
+| Task | Also read |
+| --- | --- |
+| Writing or changing any test | The language reference for your stack (one of them; skip the others), and [flaky-tests.md](references/flaky-tests.md) "Patterns that flake later", so the test doesn't flake on a slower host |
+| The test waits on anything asynchronous (a request, a timer, a render, a job) | The waiting reference for your language |
+| Debugging a test that fails intermittently, or only alongside other tests | [flaky-tests.md](references/flaky-tests.md) in full, and the waiting reference for your language |
+| A test that is slow or times out under load or on CI | [slow-tests.md](references/slow-tests.md) |
+| Deleting, merging or moving tests, or deciding how many a behavior needs | [test-value.md](references/test-value.md) |
+| Reviewing a test diff, above all one a delegated agent wrote | [reviewing-tests.md](references/reviewing-tests.md), [flaky-tests.md](references/flaky-tests.md), and the diff's language reference |
+| Delegating test work to another agent | [reviewing-tests.md](references/reviewing-tests.md) "What to ask for in the brief", and pass on this table so the agent reads the same references |
+
+Language references, one per stack:
+
+| Stack | Reference | Waiting |
+| --- | --- | --- |
+| TypeScript or JavaScript (Vitest, Jest, Testing Library, Playwright); browser-specific flaky, slow and review traps are in its last section | [typescript-react.md](references/typescript-react.md) | [waiting-typescript.md](references/waiting-typescript.md) |
+| Python (pytest, fixtures, async) | [python.md](references/python.md) | [waiting-python.md](references/waiting-python.md) |
+| Go | [go.md](references/go.md) | "Waiting" in [go.md](references/go.md) |
+
 ## Which kind of test
 
 Most tests should be integration tests written as behavior tests (the Testing Trophy: integration is the widest layer, with fewer unit and E2E tests around it). Enter through an interface a user or caller really uses, such as an HTTP route, a CLI command, a rendered component or a service's public function. Run it against the real database and real internal modules, then assert on the observable result. Name each test for the behavior ("rejects a duplicate email"), not the function it calls.
@@ -44,16 +66,15 @@ Mock only what you don't own or can't control: external HTTP APIs, third-party s
 | --- | --- |
 | Asserting a mock was called | Assert the outcome the call produced |
 | Test-only methods in production code | Put helpers in test utilities |
-| `sleep(500)` before an assertion | Wait for the condition (`findBy`, `waitFor`, Playwright auto-wait, polling helpers) |
+| A fixed sleep before an assertion | Wait for the condition the behavior produces, with your language's waiting helpers |
 | Asserting internal state | Assert observable output |
-| A retry loop around an action (`waitFor(() => { hover(); expect… })`) or a shorter timeout | Find the race and remove it; a retry hides it until a slower host |
+| A retry loop around an action (act, check, and repeat until it passes) or a shorter timeout | Find the race and remove it; a retry hides it until a slower host |
 | Asserting a moment inside a delay or animation | Assert before and after a delay that is a contract; cut assertions on choreography |
 | Building the expected value with the code under test (`expect(label).toBe(formatDate(d))`) | Write the expected value as a literal, or compute it independently of the product; a test that asks the code what it should return can't fail |
 | An absence check where the thing could never appear: the wrong scope, text no code produces any more, a request log read before the request could start | Show it present first, scope the check to where it would appear, and keep watching past the moment it would happen |
 | Faking a global (system time, `fetch`, a module) because the code ignores the clock or client it was given | Fix the injection in the product, then drive the injected one |
 | One test walking through several independent behaviors, slow and near its timeout | Split it into one case per behavior, each with its own setup and whole-result assertions; keep steps together only when a later one depends on state an earlier one left |
 | A test that rebuilds the markup, config or table the product renders (its own copy of a page's static images, its own route list) | Render or import the product's own builder in the test, so reverting the product fails it |
-| Faking a browser preference (`matchMedia` for reduced motion or color scheme) that the browser driver can emulate | Emulate it through the driver (`page.emulateMedia`); a script spy misses CSS media rules and anything else that reads the real setting |
 | Instrumenting internals to know when to assert (wrapping the implementation's promises, counting its storage transactions) | Observe at a public interface, or assert a result that already implies it (a revision number, an ordered request log) |
 
 ## Cover behavior realistically
@@ -98,7 +119,7 @@ A suite stays navigable when a feature's coverage is in one obvious place, and s
 - Put a regression case in the feature's own test file, under a `describe` for the behavior if that helps, not in a separate regressions file. Sidecar files scatter one feature's coverage across names nobody searches for.
 - Give each test file a name unique in the repo and specific to the feature, so a search for the feature lands on it.
 - When UI or an endpoint calls a pure helper (ranking, formatting, parsing, mapping a status to a sentence), test the helper beside it at the unit layer and keep one row per path in the behavior test. Rows that differ only in the helper's input belong in the helper's test.
-- When you move a check to a cheaper layer, make sure it can still fail there: a unit environment may lack a global the code catches errors from (storage, `location`), so every row passes vacuously unless the test provides it.
+- When you move a check to a cheaper layer, make sure it can still fail there: a unit environment may lack a global or service the code catches errors from, so every row passes vacuously unless the test provides it.
 
 ## Keep tests fast
 
@@ -111,20 +132,6 @@ A slow test is a flaky test waiting for a busy machine: the suite runs in parall
 - Give each slow case its own row, and size any explicit timeout from the work it covers.
 - Wait for every child process and server a test starts before its cleanup runs.
 - Do expensive harness work once per thing it checks, not once per row: a shared helper that repeats a step for every row of a table, or replays a growing prefix for every case, multiplies its cost by the table's size.
-- Profile before optimizing a slow browser suite. Framework development builds and per-click actionability checks can cost more than the setup everyone suspects.
+- Profile a slow suite before optimizing it. The cost is often not in the setup everyone suspects.
 
 Check the cost when you add tests: run the file with per-test durations shown and look at the slowest. [references/slow-tests.md](references/slow-tests.md) has the patterns in detail and how to catch them in the suite.
-
-## References
-
-| Need | Read |
-| --- | --- |
-| TypeScript and React (Testing Library, MSW, Vitest/Jest) | [references/typescript-react.md](references/typescript-react.md) |
-| Python (pytest, fixtures, async) | [references/python.md](references/python.md) |
-| Go | [references/go.md](references/go.md) |
-| Async waiting in TypeScript | [references/waiting-typescript.md](references/waiting-typescript.md) |
-| Async waiting in Python | [references/waiting-python.md](references/waiting-python.md) |
-| Tests that pass alone and fail in the suite, or fail intermittently | [references/flaky-tests.md](references/flaky-tests.md) |
-| Slow tests, or tests that time out only under load or on CI | [references/slow-tests.md](references/slow-tests.md) |
-| How many tests a behavior needs, trimming a suite that repeats itself, sharding a slow one | [references/test-value.md](references/test-value.md) |
-| Reviewing a test diff, especially one a delegated agent wrote | [references/reviewing-tests.md](references/reviewing-tests.md) |

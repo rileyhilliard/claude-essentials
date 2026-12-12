@@ -1,6 +1,6 @@
 # Reviewing Tests
 
-For reviewing a diff that adds, changes, moves or deletes tests, and especially one a delegated agent wrote. A weak test reads exactly like a strong one, and an agent asked to make tests pass will find ways that hide the behavior instead of checking it. The review has to look for evidence, not for green.
+For reviewing a diff that adds, changes, moves or deletes tests, and especially one a delegated agent wrote. A weak test reads exactly like a strong one, and an agent asked to make tests pass will find ways that hide the behavior instead of checking it. The review has to look for evidence, not for green. Also read [flaky-tests.md](flaky-tests.md) and the reference for the diff's language; browser traps are in [typescript-react.md](typescript-react.md#browser-tests-flaky-slow-and-review-traps).
 
 ## What to ask for in the brief
 
@@ -28,10 +28,7 @@ Put these in the task so the hand-off carries them:
 | --- | --- | --- |
 | An end-to-end case deleted as a duplicate, its "keeper" asserting the database row | The route could return the wrong body or status and the row still matches | Drive the keeper through the route and assert the whole response before and after |
 | A rule pinned only on a path whose collaborator also enforces it (a store that strips data the route should strip) | Remove the route's code and the store still does the work | Test each path with a collaborator that doesn't compensate, and see it fail with that path's code removed |
-| Absence of lazy requests checked after a page settles, reading `response` events | A request that started but hasn't answered isn't in the log yet; one scheduled on idle comes later | Log `request` events for the whole test, wait one idle round, push a marker before the user action, and assert the whole ordered log |
 | A unit test of storage-backed code in an environment with no storage global | The code catches the missing global and returns the fallback every row expects | Provide the global (a real `Storage` stub) and see a row fail with the code's parsing broken |
-| Every animation in a file paused to make one transient state assertable | Entry animations freeze at their start, so later steps act on elements a user can't see | Pause only the animation under test, and end it through its real end event |
-| A per-worker shared fixture captured right after an action | Fonts or a redraw that hasn't settled poison every consumer's reference | Wait for fonts and a stable drawing before capturing |
 | A mid-test switch to real timers removed as a rule violation, when it was there to discard a held debounce | The held debounce now fires during the next wait and produces the result the test meant to get from another path (a pagehide save, a retry), so that path can be deleted and the test still passes | Before removing a clock switch, find what it discards; keep it with a comment saying so, and break the other path to confirm the test depends on it |
 | A helper that blocked a resource reworked to block only writes | Tests about a blocked read now pass only because the test's next step usually lands first | Keep blocking what the tests rely on, say in the helper's doc which operations it holds, and break the product's cancel or abort check to see those tests fail |
 | A deleted test's expiry or timing case rewritten with a frozen system clock | It hides that the product reads the real clock instead of the injected one | Pass the injected clock through in the product, then drive it |
