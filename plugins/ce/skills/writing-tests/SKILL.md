@@ -9,6 +9,13 @@ If the current repo has its own testing rules or skills (check .claude/rules/ an
 
 Test what a user or caller can observe, using real dependencies, so tests survive refactoring and fail only when behavior breaks.
 
+The approach, in short (detail in "Which kind of test" below):
+
+- Behavior-driven: each test drives an interface a user or caller really uses and asserts what they can observe, named for the behavior, never for the function.
+- Mostly integration (the Testing Trophy): the real database, real internal modules and real business logic, mocking only what you don't own.
+- End-to-end for the few journeys and boundaries only the full stack shows: a real browser, a deployment, a second page load.
+- Unit tests only where they fit: pure logic whose input combinations are too many to run through the interface, or an edge case no behavior test can reach.
+
 The check for any test: a refactor that improves the code without changing what the app does must leave it passing, so the same test proves the behavior is unchanged before and after. A test that breaks on such a refactor hard-codes or stubs an assumption about the internals, which is the usual failure of unit tests.
 
 ## Read before you start
