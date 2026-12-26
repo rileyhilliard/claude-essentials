@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -505,6 +506,90 @@ class LandTests(GitTestCase):
         self.assertEqual(self.git("rev-parse", "HEAD").strip(), self.scaffold)
         self.assertEqual(self.git("status", "--porcelain"), "")
 
+    def test_a_failing_check_that_rewrote_files_is_undone_too(self):
+        self.lane_change("src/a/one.ts", "lane\n")
+        before = self.state()
+        code, out, err = self.land("echo fixed >> src/a/one.ts; echo fixed >> src/b.ts; echo why; exit 1")
+        self.assertEqual((code, err), (1, ""))
+        self.assertEqual(out.splitlines()[1:], ["why", "merge undone; build/x is unchanged"])
+        self.assert_nothing_landed(before)
+
+    def test_a_passing_check_that_rewrote_files_does_not_land(self):
+        self.lane_change("src/a/one.ts", "lane\n")
+        before = self.state()
+        code, out, _ = self.land("echo fixed >> src/a/one.ts")
+        self.assertEqual(code, 1)
+        self.assertIn("the checks rewrote src/a/one.ts, so what they passed", out)
+        self.assert_nothing_landed(before)
+
+    def test_terminating_a_landing_undoes_it_and_stops_the_check(self):
+        self.lane_change()
+        before = self.state()
+        pid_file = os.path.join(self.dir, "pid")
+        landing = subprocess.Popen(
+            [sys.executable, plan_graph.__file__, "land", self.plan_path, "1/a", "--repo", self.repo,
+             "--check", f"sleep 60 & echo $! > {pid_file}.tmp; mv {pid_file}.tmp {pid_file}; wait"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(landing.kill)
+        deadline = time.monotonic() + 20
+        while not os.path.exists(pid_file):
+            self.assertLess(time.monotonic(), deadline, "the check never started")
+            time.sleep(0.02)
+        landing.terminate()
+        out, err = landing.communicate(timeout=20)
+        self.assertEqual(
+            (landing.returncode, out, err),
+            (2, "", "stopped by SIGTERM; merge undone, build/x is unchanged\n"),
+        )
+        self.assert_nothing_landed(before)
+        while True:  # a killed orphan stays visible until init reaps it
+            try:
+                os.kill(int(self.read(pid_file)), 0)
+            except ProcessLookupError:
+                break
+            self.assertLess(time.monotonic(), deadline, "the check is still running")
+            time.sleep(0.02)
+
+    def test_plan_edits_made_while_the_checks_run_are_kept(self):
+        self.lane_change()
+        code, _, err = self.land("echo 'Logged meanwhile.' >> plans/plan.md")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.git("show", "HEAD:plans/plan.md"), self.plan_text(status="merged") + "Logged meanwhile.\n")
+
+    def test_staged_plan_edits_land_whatever_autostash_says(self):
+        self.lane_change()
+        self.git("config", "merge.autoStash", "true")
+        self.put("plans/plan.md", self.plan_text() + "Staged.\n")
+        self.git("add", "plans/plan.md")
+        self.put("plans/plan.md", self.plan_text() + "Staged.\nNot staged.\n")
+        code, _, err = self.land()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            self.git("show", "HEAD:plans/plan.md"), self.plan_text(status="merged") + "Staged.\nNot staged.\n"
+        )
+
+    def test_checks_run_from_the_repo_root_wherever_land_was_called(self):
+        self.lane_change()
+        code, _, err = run_cli(
+            "land", self.plan_path, "1/a", "--repo", os.path.join(self.repo, "src"), "--check", "test -f src/a/new.ts"
+        )
+        self.assertEqual((code, err), (0, ""))
+
+    def test_an_open_merge_is_left_alone(self):
+        self.lane_change()
+        self.git("checkout", "-q", "-b", "other", self.scaffold)
+        self.put("plans/plan.md", "theirs\n")
+        self.commit("other plan")
+        self.git("checkout", "-q", "build/x")
+        subprocess.run(["git", "-C", self.repo, "merge", "other"], capture_output=True, check=False)
+        self.put("plans/plan.md", self.plan_text() + "Half resolved.\n")
+        code, out, err = self.land()
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("a merge is already open in", err)
+        self.assertEqual(self.read(self.plan_path), self.plan_text() + "Half resolved.\n")
+        self.assertTrue(os.path.exists(os.path.join(self.repo, ".git", "MERGE_HEAD")))
+
     def test_a_conflict_is_undone_and_names_the_file(self):
         self.lane_change("src/a/one.ts", "lane\n")
         self.put("src/a/one.ts", "landing\n")
@@ -545,6 +630,7 @@ class LandTests(GitTestCase):
 
         cases = {
             "already merged": (edit_plan(status="merged"), "lane 1/a is already merged"),
+            "cut": (edit_plan(status="cut"), "lane 1/a is already cut"),
             "no branch": (edit_plan(branch=""), "lane 1/a has an empty Branch cell"),
             "no scaffold": (edit_plan(scaffold=False), "phase 1 has no Scaffold line"),
             "other uncommitted work": (

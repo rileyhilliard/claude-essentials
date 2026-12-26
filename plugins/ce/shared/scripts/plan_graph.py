@@ -9,13 +9,16 @@ Exit codes: 0 success, 1 the check found problems (one line each on stdout),
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fnmatch
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 # Each lane in flight is a diff the orchestrator checks by hand, so more than
@@ -56,6 +59,14 @@ HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 class CommandError(Exception):
     """A usage, plan-reading or git failure; main() prints it to stderr and exits 2."""
+
+
+class LandingFailed(Exception):
+    """A lane that can't land as it is; `problems` are the lines to print, and land exits 1."""
+
+    def __init__(self, problems: list[str]):
+        super().__init__(problems[0])
+        self.problems = problems
 
 
 # ---------------------------------------------------------------- data model
@@ -763,25 +774,54 @@ def landing_target(plan: Plan, lane: Lane, repo: str, plan_path: str) -> str:
             f"{lane.branch} has nothing that {target} lacks: the lane has no commits, "
             "or it was merged by hand and only needs `mark`"
         )
-    # A failed landing is undone with `git merge --abort`, which other edits could block.
-    dirty = [p for p in run_git(repo, "diff", "--name-only", "-z", "HEAD").split("\0") if p]
-    others = [p for p in dirty if os.path.realpath(os.path.join(repo, p)) != os.path.realpath(plan_path)]
+    if git_exit(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD") == 0:
+        raise CommandError(f"a merge is already open in {repo}; commit it, or drop it with `git merge --abort`")
+    # Undoing a failed landing puts every tracked file but the plan back to HEAD.
+    others = changed_except(repo, plan_path, "HEAD")
     if others:
         raise CommandError(f"commit or stash these changes before landing a lane: {', '.join(others)}")
     return target
 
 
-def failed_check(repo: str, command: str) -> list[str]:
-    """Run one check in a shell; empty when it passes, else what failed and the end of its output."""
-    result = subprocess.run(
-        command, shell=True, cwd=repo, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", check=False,
+def changed_except(repo: str, plan_path: str, *against: str) -> list[str]:
+    """Tracked files other than the plan that differ from the index, or from the ref given."""
+    paths = run_git(repo, "diff", "--name-only", "-z", *against).split("\0")
+    plan = os.path.realpath(plan_path)
+    return [p for p in paths if p and os.path.realpath(os.path.join(repo, p)) != plan]
+
+
+def start_merge(repo: str, branch: str, target: str) -> None:
+    """Merge `branch` into the index and working tree without committing; LandingFailed on a conflict."""
+    try:
+        # Autostash would hide the plan's uncommitted edits, and bring them back as conflicts.
+        run_git(repo, "merge", "--no-ff", "--no-commit", "--no-autostash", branch)
+    except CommandError:
+        conflicts = [p for p in run_git(repo, "diff", "--name-only", "--diff-filter=U", "-z").split("\0") if p]
+        if not conflicts:
+            raise
+        raise LandingFailed(
+            [f"merge conflict in {', '.join(conflicts)}; {target} changed the same file after the scaffold"]
+        ) from None
+
+
+def run_check(repo: str, command: str) -> None:
+    """Run one check in a shell; LandingFailed with the end of its output when it exits non-zero."""
+    with subprocess.Popen(
+        command, shell=True, cwd=repo, stdin=subprocess.DEVNULL, start_new_session=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+    ) as process:
+        try:
+            output, _ = process.communicate()
+        except BaseException:
+            os.killpg(process.pid, signal.SIGKILL)
+            raise
+    if process.returncode == 0:
+        return
+    lines = output.rstrip().split("\n")
+    cut = [f"... {len(lines) - CHECK_OUTPUT_LINES} earlier lines"] if len(lines) > CHECK_OUTPUT_LINES else []
+    raise LandingFailed(
+        [f"check failed with exit {process.returncode}: {command}", *cut, *lines[-CHECK_OUTPUT_LINES:]]
     )
-    if result.returncode == 0:
-        return []
-    output = result.stdout.rstrip().split("\n")
-    cut = [f"... {len(output) - CHECK_OUTPUT_LINES} earlier lines"] if len(output) > CHECK_OUTPUT_LINES else []
-    return [f"check failed with exit {result.returncode}: {command}", *cut, *output[-CHECK_OUTPUT_LINES:]]
 
 
 def plan_in_repo(repo: str, plan_path: str) -> str | None:
@@ -792,7 +832,56 @@ def plan_in_repo(repo: str, plan_path: str) -> str | None:
     return inside
 
 
+def commit_landing(repo: str, plan_path: str, lane_id: str, tracked_plan: str | None) -> None:
+    """Mark the lane merged and commit the open merge, with the plan in it when the repo holds the plan."""
+    # Checks can take minutes, so mark the plan as it is now, not as it was read before them.
+    plan = read_plan(plan_path)
+    write_atomically(plan_path, rewrite_lane_cells(plan, lookup_lane(plan, lane_id), {"status": "merged"}))
+    try:
+        if tracked_plan:
+            run_git(repo, "add", "--", tracked_plan)
+        run_git(repo, "commit", "--no-edit")
+    except BaseException as error:
+        write_atomically(plan_path, "".join(plan.lines))
+        if isinstance(error, CommandError):
+            raise LandingFailed([str(error)]) from error
+        raise
+
+
+def undo_merge(repo: str, tracked_plan: str | None) -> None:
+    """Drop the open merge. Every tracked file returns to HEAD, whatever a check did to it, except the plan."""
+    keep_plan = [f":(top,exclude,literal){tracked_plan}"] if tracked_plan else []
+    run_git(repo, "restore", "--source=HEAD", "--staged", "--worktree", "--", ":/", *keep_plan)
+    if tracked_plan:
+        run_git(repo, "reset", "-q", "--", tracked_plan)
+    run_git(repo, "merge", "--quit")
+
+
+@contextlib.contextmanager
+def undone_on_failure(repo: str, target: str, tracked_plan: str | None) -> Iterator[None]:
+    """Undo the merge when the block fails in any way, being interrupted or terminated included."""
+
+    def interrupt(number: int, _frame: object) -> None:
+        raise CommandError(f"stopped by {signal.Signals(number).name}; merge undone, {target} is unchanged")
+
+    previous = {number: signal.signal(number, interrupt) for number in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        yield
+    except LandingFailed as failure:
+        report(failure.problems)  # first, so an undo that fails can't hide why it was needed
+        undo_merge(repo, tracked_plan)
+        print(f"merge undone; {target} is unchanged")
+        raise
+    except BaseException:
+        undo_merge(repo, tracked_plan)
+        raise
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
 def cmd_land(args: argparse.Namespace) -> int:
+    """Check, merge, test, mark and commit a lane. On any failure HEAD, the index and the plan are as they were."""
     plan = read_plan(args.plan)
     lane = lookup_lane(plan, args.lane)
     repo = run_git(args.repo, "rev-parse", "--show-toplevel").rstrip("\n")
@@ -801,37 +890,23 @@ def cmd_land(args: argparse.Namespace) -> int:
     if problems:
         return report(problems)
 
-    try:
-        run_git(repo, "merge", "--no-ff", "--no-commit", lane.branch)
-    except CommandError:
-        conflicts = [p for p in run_git(repo, "diff", "--name-only", "--diff-filter=U", "-z").split("\0") if p]
-        if not conflicts:
-            raise
-        run_git(repo, "merge", "--abort")
-        return report([
-            f"merge conflict in {', '.join(conflicts)}; {target} changed the same file after the scaffold",
-            f"merge undone; {target} is unchanged",
-        ])
-    for command in args.check:
-        failure = failed_check(repo, command)
-        if failure:
-            run_git(repo, "merge", "--abort")
-            return report([*failure, f"merge undone; {target} is unchanged"])
-
-    # Checks can take minutes, so mark the plan as it is now, not as it was read above.
-    current = read_plan(args.plan)
-    write_atomically(args.plan, rewrite_lane_cells(current, lookup_lane(current, args.lane), {"status": "merged"}))
     tracked_plan = plan_in_repo(repo, args.plan)
+    if tracked_plan:
+        run_git(repo, "reset", "-q", "--", tracked_plan)  # git won't merge over a staged file
     try:
-        if tracked_plan:
-            run_git(repo, "add", "--", tracked_plan)
-        run_git(repo, "commit", "--no-edit")
-    except CommandError as error:
-        write_atomically(args.plan, "".join(current.lines))
-        if tracked_plan:
-            run_git(repo, "reset", "-q", "--", tracked_plan)
-        run_git(repo, "merge", "--abort")
-        return report([str(error), f"merge undone; {target} is unchanged"])
+        with undone_on_failure(repo, target, tracked_plan):
+            start_merge(repo, lane.branch, target)
+            for command in args.check:
+                run_check(repo, command)
+            rewritten = changed_except(repo, args.plan)
+            if rewritten:
+                raise LandingFailed([
+                    f"the checks rewrote {', '.join(rewritten)}, so what they passed isn't what would be committed; "
+                    "use a check that only reports, or commit its fixes on the lane branch"
+                ])
+            commit_landing(repo, args.plan, args.lane, tracked_plan)
+    except LandingFailed:
+        return 1
     print(f"landed {lane.full_id} on {target} at {run_git(repo, 'rev-parse', '--short', 'HEAD').strip()}")
     return 0
 
@@ -895,7 +970,7 @@ def build_parser() -> argparse.ArgumentParser:
                "mark it merged and commit. A problem or failing check undoes the merge.")
     land.add_argument("lane", help="lane id, <phase>/<lane>")
     land.add_argument("--check", action="append", default=[], metavar="COMMAND",
-                      help="shell command that must pass on the merged tree; repeat for more")
+                      help="shell command that must pass on the merged tree, run from the repository root; repeat for more")
     land.add_argument("--repo", default=".", help="checkout of the phase's base branch (default: cwd)")
     mark = add("mark", cmd_mark, "Set a lane's Status (and optionally Branch) cell in place.")
     mark.add_argument("lane", help="lane id, <phase>/<lane>")

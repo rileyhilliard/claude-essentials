@@ -165,7 +165,11 @@ python3 <plan_graph.py> land <plan> <phase>/<lane> --check '<related tests>' --c
 
 The related tests are those for the files the merge changed (`vitest related --run <files>`, `jest --findRelatedTests <files>`, or the test suites of the packages it touched). A lane's filtered run covers only its own tests, so it misses a contract it tightened breaking another lane's code, or a lint-time boundary rule. This catches both in seconds, before a full gate costs minutes. `land` prints one line when it works and the end of the output when a check fails, so don't run the merge, the tests and `mark` as separate steps: each one is another turn that rereads your whole context. It commits your uncommitted plan edits (Log lines, `mark` changes) with the merge, and refuses to start when anything else is uncommitted. Outside a landing, plan edits ride along with the next commit you make, never a commit of their own.
 
-When a check fails, `land` undoes the merge and leaves the plan as it was. If the fix is a few lines, merge by hand with `git merge --no-ff --no-commit <lane branch>`, fix it, rerun the checks, `mark` the lane and commit; otherwise send the lane back with the output. Run the full gate after the phase's last merge.
+The checks run from the repository root, on the merged tree, and must only report: a check that rewrites files stops the landing, since what it passed isn't what would be committed. When a check fails or `land` is interrupted, it undoes the merge and leaves the plan as it was. Send the lane back with the output, or merge by hand if the fix is a few lines.
+
+Merge by hand for that, for a conflict, and for branches `land` doesn't take: a test-writing lane that lands before its phase's scaffold is recorded, and a fix lane, which has no row in the plan. Run `git merge --no-ff --no-commit <branch>`, fix or resolve, run the same checks, `mark` the lane if it has a row, `git add <plan>`, and commit. To back out, use `git merge --abort`, or `git reset --merge <pre-merge sha>` once the merge is committed; `git reset --hard` would throw away your uncommitted plan edits.
+
+Run the full gate after the phase's last merge.
 
 Fix a gate failure yourself only when it is a few lines in one or two files and you can already see the cause. Give anything bigger to a `builder` as a fix lane, with the failing output in its brief: every file you read and edit stays in your context for the rest of the run, and a fresh agent's doesn't.
 
