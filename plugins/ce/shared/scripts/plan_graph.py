@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate and drive a lane-DAG plan file (Markdown) for parallel subagent work.
 
-Commands: validate, ready, check-lane, mark, tag. Run with -h for the plan format.
+Commands: validate, ready, check-lane, land, mark, tag. Run with -h for the plan format.
 Exit codes: 0 success, 1 the check found problems (one line each on stdout),
 2 usage error, unreadable plan, or git failure (message on stderr).
 """
@@ -21,6 +21,9 @@ from dataclasses import dataclass, field
 # Each lane in flight is a diff the orchestrator checks by hand, so more than
 # this many at once outruns careful review.
 MAX_LANES_IN_FLIGHT = 4
+
+# How much of a failing check `land` prints; test runners put the summary last.
+CHECK_OUTPUT_LINES = 60
 
 STATUSES = ("pending", "running", "merged", "cut")
 REQUIRED_COLUMNS = ("lane", "owns files", "status", "branch")
@@ -516,6 +519,11 @@ def run_git(repo: str, *args: str) -> str:
     return result.stdout
 
 
+def git_exit(repo: str, *args: str) -> int:
+    """Run git in `repo` for its exit code alone."""
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True, check=False).returncode
+
+
 def changed_paths(repo: str, base: str, branch: str) -> list[str]:
     """Paths changed on `branch` since `base`; renames count as a delete plus an add."""
     out = run_git(repo, "diff", "--name-only", "--no-renames", "-z", f"{base}...{branch}")
@@ -714,9 +722,18 @@ def cmd_check_lane(args: argparse.Namespace) -> int:
             f"lane {lane.full_id} has an empty Branch cell; set it with "
             f"`mark {args.plan} {lane.full_id} {lane.status or 'running'} --branch NAME` first"
         )
-    range_spec = f"{args.base}...{lane.branch}"
-    paths = changed_paths(args.repo, args.base, lane.branch)
-    diff = run_git(args.repo, "diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff",
+    problems = lane_diff_problems(plan, lane, args.repo, args.base)
+    if problems:
+        return report(problems)
+    print("ok")
+    return 0
+
+
+def lane_diff_problems(plan: Plan, lane: Lane, repo: str, base: str) -> list[str]:
+    """Everything check-lane reports about the lane's branch, diffed from `base`."""
+    range_spec = f"{base}...{lane.branch}"
+    paths = changed_paths(repo, base, lane.branch)
+    diff = run_git(repo, "diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff",
                    "--src-prefix=a/", "--dst-prefix=b/", range_spec)
     problems = lane_violations(plan, lane, paths, diff)
     unowned = [p for p in paths if not is_owned(p, lane.owns)]
@@ -724,9 +741,98 @@ def cmd_check_lane(args: argparse.Namespace) -> int:
         problems.append(
             f"if those changes belong to this lane, widen its Owns files to: {', '.join(lane.owns + unowned)}"
         )
+    return problems
+
+
+def landing_target(plan: Plan, lane: Lane, repo: str, plan_path: str) -> str:
+    """The branch checked out in `repo`, once it is safe to merge `lane` into it."""
+    if lane.status in ("merged", "cut"):
+        raise CommandError(f"lane {lane.full_id} is already {lane.status}")
+    if not lane.branch:
+        raise CommandError(f"lane {lane.full_id} has an empty Branch cell; set it with `mark` first")
+    scaffold = plan.find_phase(lane.phase).scaffold
+    if scaffold is None:
+        raise CommandError(f"phase {lane.phase} has no Scaffold line, so there is no base to check the lane against")
+    target = run_git(repo, "branch", "--show-current").strip()
+    if not target:
+        raise CommandError(f"{repo} has no branch checked out; check out the phase's base branch first")
+    if git_exit(repo, "merge-base", "--is-ancestor", scaffold, "HEAD") != 0:
+        raise CommandError(f"{target} does not contain phase {lane.phase}'s scaffold {scaffold}; is this the right checkout?")
+    if git_exit(repo, "merge-base", "--is-ancestor", lane.branch, "HEAD") == 0:
+        raise CommandError(
+            f"{lane.branch} has nothing that {target} lacks: the lane has no commits, "
+            "or it was merged by hand and only needs `mark`"
+        )
+    # A failed landing is undone with `git merge --abort`, which other edits could block.
+    dirty = [p for p in run_git(repo, "diff", "--name-only", "-z", "HEAD").split("\0") if p]
+    others = [p for p in dirty if os.path.realpath(os.path.join(repo, p)) != os.path.realpath(plan_path)]
+    if others:
+        raise CommandError(f"commit or stash these changes before landing a lane: {', '.join(others)}")
+    return target
+
+
+def failed_check(repo: str, command: str) -> list[str]:
+    """Run one check in a shell; empty when it passes, else what failed and the end of its output."""
+    result = subprocess.run(
+        command, shell=True, cwd=repo, stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", check=False,
+    )
+    if result.returncode == 0:
+        return []
+    output = result.stdout.rstrip().split("\n")
+    cut = [f"... {len(output) - CHECK_OUTPUT_LINES} earlier lines"] if len(output) > CHECK_OUTPUT_LINES else []
+    return [f"check failed with exit {result.returncode}: {command}", *cut, *output[-CHECK_OUTPUT_LINES:]]
+
+
+def plan_in_repo(repo: str, plan_path: str) -> str | None:
+    """The plan's path inside `repo`, or None when it lives elsewhere or is ignored."""
+    inside = os.path.relpath(os.path.realpath(plan_path), os.path.realpath(repo))
+    if inside.startswith("..") or git_exit(repo, "check-ignore", "-q", "--", inside) == 0:
+        return None
+    return inside
+
+
+def cmd_land(args: argparse.Namespace) -> int:
+    plan = read_plan(args.plan)
+    lane = lookup_lane(plan, args.lane)
+    repo = run_git(args.repo, "rev-parse", "--show-toplevel").rstrip("\n")
+    target = landing_target(plan, lane, repo, args.plan)
+    problems = lane_diff_problems(plan, lane, repo, plan.find_phase(lane.phase).scaffold)
     if problems:
         return report(problems)
-    print("ok")
+
+    try:
+        run_git(repo, "merge", "--no-ff", "--no-commit", lane.branch)
+    except CommandError:
+        conflicts = [p for p in run_git(repo, "diff", "--name-only", "--diff-filter=U", "-z").split("\0") if p]
+        if not conflicts:
+            raise
+        run_git(repo, "merge", "--abort")
+        return report([
+            f"merge conflict in {', '.join(conflicts)}; {target} changed the same file after the scaffold",
+            f"merge undone; {target} is unchanged",
+        ])
+    for command in args.check:
+        failure = failed_check(repo, command)
+        if failure:
+            run_git(repo, "merge", "--abort")
+            return report([*failure, f"merge undone; {target} is unchanged"])
+
+    # Checks can take minutes, so mark the plan as it is now, not as it was read above.
+    current = read_plan(args.plan)
+    write_atomically(args.plan, rewrite_lane_cells(current, lookup_lane(current, args.lane), {"status": "merged"}))
+    tracked_plan = plan_in_repo(repo, args.plan)
+    try:
+        if tracked_plan:
+            run_git(repo, "add", "--", tracked_plan)
+        run_git(repo, "commit", "--no-edit")
+    except CommandError as error:
+        write_atomically(args.plan, "".join(current.lines))
+        if tracked_plan:
+            run_git(repo, "reset", "-q", "--", tracked_plan)
+        run_git(repo, "merge", "--abort")
+        return report([str(error), f"merge undone; {target} is unchanged"])
+    print(f"landed {lane.full_id} on {target} at {run_git(repo, 'rev-parse', '--short', 'HEAD').strip()}")
     return 0
 
 
@@ -784,6 +890,13 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("lane", help="lane id, <phase>/<lane>")
     check.add_argument("base", help="base ref the lane branched from")
     check.add_argument("--repo", default=".", help="git repository directory (default: cwd)")
+    land = add("land", cmd_land,
+               "Check a lane as check-lane does, merge it into the checked-out branch, run the checks, "
+               "mark it merged and commit. A problem or failing check undoes the merge.")
+    land.add_argument("lane", help="lane id, <phase>/<lane>")
+    land.add_argument("--check", action="append", default=[], metavar="COMMAND",
+                      help="shell command that must pass on the merged tree; repeat for more")
+    land.add_argument("--repo", default=".", help="checkout of the phase's base branch (default: cwd)")
     mark = add("mark", cmd_mark, "Set a lane's Status (and optionally Branch) cell in place.")
     mark.add_argument("lane", help="lane id, <phase>/<lane>")
     mark.add_argument("status", help="pending, running, merged or cut")

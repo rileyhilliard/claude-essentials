@@ -21,7 +21,7 @@ Resolve every path below against this skill's directory, not the target reposito
 | [references/plan-folder.md](references/plan-folder.md) | Read at Step 2 (skip for 1-lane small work) | Exact `README.md` structure parsed by `plan_graph.py`, cut-line layout and 6-field brief template |
 | [../../shared/grill.md](../../shared/grill.md) | Read at Step 1 only if grilling is needed | Native question-tool formatting for the fast grill |
 | [../../shared/dispatch-prompts.md](../../shared/dispatch-prompts.md) | Read only for an opt-in lane review or a fix review | Its **Lane review (opt-in)** and **Fix review** prompts |
-| `../../shared/scripts/plan_graph.py` | Run, do not read (Step 2 onward) | Resolve its absolute path once; validates plans, lists ready lanes, checks diffs and writes tags |
+| `../../shared/scripts/plan_graph.py` | Run, do not read (Step 2 onward) | Resolve its absolute path once; validates plans, lists ready lanes, checks and lands lanes, and writes tags |
 
 ## 0. Intake
 
@@ -84,8 +84,8 @@ Check every lane as soon as it reports. Do not wait for a whole phase to finish 
 
 1. Run `python3 <plan_graph.py> check-lane <abs README.md> <phase>/<lane> <phase scaffold sha>`. Send the lane back only on real ownership, manifest or suppression violations.
 2. Read the diff against the brief in under a minute for scope drift, broken contracts, obvious bugs and tests that cannot fail. Skip style, JSDoc and function-length nits so velocity stays high. This check is the lane's review: no reviewer agent runs per lane unless the plan marks the lane `review: lane` (auth, a data migration, a saved-file format, a public API contract), in which case dispatch the **Lane review (opt-in)** prompt from [../../shared/dispatch-prompts.md](../../shared/dispatch-prompts.md) and merge after its fixes.
-3. Record `<pre-merge-sha>` (`git rev-parse HEAD`), merge with `git merge --no-ff <lane branch>` onto the landing branch, and run related tests plus typecheck/build. If the merge breaks tests or types, fix a tiny integration issue immediately, or undo it with `git merge --abort` (merge still uncommitted) or `git reset --merge <pre-merge-sha>` (merge commit made) and send the lane back so the landing branch never stays red. Don't use `git reset --hard`: it throws away uncommitted plan edits.
-4. Run `plan_graph.py mark <abs README.md> <phase>/<lane> merged` and record `<merged-sha>`. Log lines and `mark` changes are committed with the next landing commit (a merge made with `--no-commit`, a fix or a tag commit), never as a plan-only commit of their own.
+3. Record `<pre-merge-sha>` (`git rev-parse HEAD`), then land it from the landing branch's checkout: `python3 <plan_graph.py> land <abs README.md> <phase>/<lane> --check '<related tests>' --check '<typecheck or build>'`. It merges, runs the checks, marks the lane `merged` and commits, with your uncommitted `README.md` edits in the same commit. When a check fails it undoes the merge and prints the failure, so the landing branch never goes red: fix a tiny integration issue by merging by hand (`git merge --no-ff --no-commit <lane branch>`, fix, rerun the checks, `mark`, commit), or send the lane back with the output.
+4. Record `<merged-sha>` from its output. Outside a landing, Log lines are committed with the next fix or tag commit, never as a plan-only commit of their own.
 5. Post a short update in chat so the user knows what just landed and how to preview or inspect the diff right away:
 
 ```markdown

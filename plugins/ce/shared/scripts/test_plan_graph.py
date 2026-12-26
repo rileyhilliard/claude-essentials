@@ -394,6 +394,188 @@ class CheckLaneTests(GitTestCase):
         self.assertIn("no lane 1/zz", err)
 
 
+class LandTests(GitTestCase):
+    """The lane branch comes from GitTestCase; landing happens on `build/x`, with the plan inside the repo."""
+
+    def setUp(self):
+        super().setUp()
+        self.git("checkout", "-q", "main")
+        self.git("checkout", "-q", "-b", "build/x")
+        self.scaffold = self.git("rev-parse", "HEAD").strip()
+        self.plan_path = os.path.join(self.repo, "plans", "plan.md")
+        self.put("plans/plan.md", self.plan_text())
+        self.commit("plan")
+        self.git("checkout", "-q", "build/x-1a")
+
+    def plan_text(self, status="running", branch="build/x-1a", scaffold=True):
+        rows = [("a", "src/a/", status, "", branch), ("b", "src/b.ts", "pending", "", "")]
+        return phase(1, rows, directives=f"Scaffold: {self.scaffold}\n" if scaffold else "")
+
+    def lane_change(self, path="src/a/new.ts", content="new\n"):
+        """Commit one change on the lane branch, then return to the landing branch."""
+        self.put(path, content)
+        self.commit("lane work")
+        self.git("checkout", "-q", "build/x")
+
+    def land(self, *checks):
+        flags = [part for check in checks for part in ("--check", check)]
+        return run_cli("land", self.plan_path, "1/a", "--repo", self.repo, *flags)
+
+    def state(self):
+        """What a failed landing must leave alone: HEAD, the tree's status and the plan."""
+        return self.git("rev-parse", "HEAD"), self.git("status", "--porcelain"), self.read(self.plan_path)
+
+    def assert_nothing_landed(self, before):
+        self.assertEqual(self.state(), before)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".git", "MERGE_HEAD")))
+
+    def test_lands_the_lane_and_its_plan_row_in_one_merge_commit(self):
+        self.lane_change()
+        # Uncommitted plan edits, such as Log lines, ride along.
+        with open(self.plan_path, "a", encoding="utf-8") as handle:
+            handle.write("## Log\n\nAccepted a choice.\n")
+        expected_plan = self.read(self.plan_path).replace("running", "merged")
+
+        code, out, err = self.land("test -f src/a/new.ts", "true")
+
+        head = self.git("rev-parse", "--short", "HEAD").strip()
+        self.assertEqual((code, out, err), (0, f"landed 1/a on build/x at {head}\n", ""))
+        self.assertEqual(self.read(self.plan_path), expected_plan)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(
+            self.git("diff", "--name-only", "HEAD^1", "HEAD").splitlines(), ["plans/plan.md", "src/a/new.ts"]
+        )
+        self.assertEqual(self.git("rev-parse", "HEAD^2"), self.git("rev-parse", "build/x-1a"))
+
+    def test_a_plan_outside_the_repo_or_ignored_by_it_is_marked_but_not_committed(self):
+        self.lane_change()
+        self.put(".gitignore", "local/\n")
+        self.commit("ignore")
+        for path in (self.write_plan(self.plan_text()), os.path.join(self.repo, "local", "plan.md")):
+            with self.subTest(path=path):
+                self.git("reset", "-q", "--hard", "build/x")
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(self.plan_text())
+                tip = self.git("rev-parse", "HEAD").strip()
+                code, _, err = run_cli("land", path, "1/a", "--repo", self.repo)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.read(path), self.plan_text(status="merged"))
+                self.assertEqual(self.git("diff", "--name-only", "HEAD^1", "HEAD"), "src/a/new.ts\n")
+                self.git("reset", "-q", "--hard", tip)
+
+    def test_a_violation_stops_before_the_merge(self):
+        self.lane_change("src/b.ts", "edited\n")
+        before = self.state()
+        code, out, err = self.land("touch ran")
+        self.assertEqual(
+            (code, out, err),
+            (
+                1,
+                "phase 1 lane a: changed src/b.ts, which is not in its Owns files\n"
+                "if those changes belong to this lane, widen its Owns files to: src/a/, src/b.ts\n",
+                "",
+            ),
+        )
+        self.assert_nothing_landed(before)
+
+    def test_a_failing_check_prints_the_end_of_its_output_and_undoes_the_merge(self):
+        self.lane_change()
+        with open(self.plan_path, "a", encoding="utf-8") as handle:
+            handle.write("Uncommitted.\n")
+        before = self.state()
+        failing = "seq 1 100; echo broken >&2; exit 3"
+        code, out, err = self.land("true", failing, "touch ran")
+        lines = [str(n) for n in range(42, 101)] + ["broken"]
+        self.assertEqual((code, err), (1, ""))
+        self.assertEqual(
+            out.splitlines(),
+            [f"check failed with exit 3: {failing}", "... 41 earlier lines", *lines,
+             "merge undone; build/x is unchanged"],
+        )
+        self.assert_nothing_landed(before)
+
+    def test_a_lane_cut_from_the_landing_tip_is_undone_too(self):
+        # git could fast-forward this one, which would move the branch before the checks run.
+        self.lane_change()
+        self.git("reset", "-q", "--hard", self.scaffold)
+        plan = self.write_plan(self.plan_text())
+        code, _, _ = run_cli("land", plan, "1/a", "--repo", self.repo, "--check", "false")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.git("rev-parse", "HEAD").strip(), self.scaffold)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_a_conflict_is_undone_and_names_the_file(self):
+        self.lane_change("src/a/one.ts", "lane\n")
+        self.put("src/a/one.ts", "landing\n")
+        self.commit("fix on the landing branch")
+        before = self.state()
+        self.assertEqual(
+            self.land(),
+            (
+                1,
+                "merge conflict in src/a/one.ts; build/x changed the same file after the scaffold\n"
+                "merge undone; build/x is unchanged\n",
+                "",
+            ),
+        )
+        self.assert_nothing_landed(before)
+
+    def test_a_commit_hook_that_refuses_undoes_the_merge(self):
+        self.lane_change()
+        hook = os.path.join(self.repo, ".git", "hooks", "pre-commit")
+        os.makedirs(os.path.dirname(hook), exist_ok=True)
+        with open(hook, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\necho 'lint: line 3' >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        with open(self.plan_path, "a", encoding="utf-8") as handle:
+            handle.write("Uncommitted.\n")
+        before = self.state()
+        code, out, err = self.land()
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn("lint: line 3", out)
+        self.assertEqual(out.splitlines()[-1], "merge undone; build/x is unchanged")
+        self.assert_nothing_landed(before)
+
+    def test_refusals_that_never_start_a_merge(self):
+        self.lane_change()
+
+        def edit_plan(**kwargs):
+            return lambda: self.put("plans/plan.md", self.plan_text(**kwargs))
+
+        cases = {
+            "already merged": (edit_plan(status="merged"), "lane 1/a is already merged"),
+            "no branch": (edit_plan(branch=""), "lane 1/a has an empty Branch cell"),
+            "no scaffold": (edit_plan(scaffold=False), "phase 1 has no Scaffold line"),
+            "other uncommitted work": (
+                lambda: self.put("src/b.ts", "half done\n"),
+                "commit or stash these changes before landing a lane: src/b.ts",
+            ),
+            "detached HEAD": (lambda: self.git("checkout", "-q", "--detach"), "has no branch checked out"),
+            "lane without commits": (
+                lambda: self.git("branch", "-f", "build/x-1a", self.scaffold),
+                "build/x-1a has nothing that build/x lacks",
+            ),
+            "wrong checkout": (
+                lambda: self.git("checkout", "-q", "--orphan", "other"),
+                "is this the right checkout?",
+            ),
+        }
+        for name, (arrange, message) in cases.items():
+            with self.subTest(name):
+                lane_tip = self.git("rev-parse", "build/x-1a").strip()
+                arrange()
+                if name == "wrong checkout":
+                    self.git("commit", "-q", "-m", "unrelated")
+                before = self.state()
+                code, out, err = self.land()
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn(message, err)
+                self.assert_nothing_landed(before)
+                self.git("checkout", "-q", "-f", "build/x")
+                self.git("branch", "-f", "build/x-1a", lane_tip)
+
+
 class MarkTests(TempDirTestCase):
     PLAN = (
         "# Build\n\nSome prose.\n\n### Phase 1: x\n\n"

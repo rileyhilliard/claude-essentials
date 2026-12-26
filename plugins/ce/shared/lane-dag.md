@@ -96,8 +96,9 @@ The scaffold mechanics assume new code. In an existing codebase:
 | --- | --- |
 | `validate <plan>` | After writing or changing the plan, and before every dispatch |
 | `ready <plan>` | Whenever a lane finishes or a phase tags, to see what to dispatch next |
-| `check-lane <plan> <phase>/<lane> <base>` | First step of landing a lane, and by the lane itself before it reports |
-| `mark <plan> <phase>/<lane> <status> [--branch <name>]` | When you dispatch (`running`, with its branch), merge (`merged`) or cut (`cut`) a lane |
+| `check-lane <plan> <phase>/<lane> <base>` | By the lane itself before it reports, and by you before reading its diff |
+| `land <plan> <phase>/<lane> --check '<command>'...` | Once you accept a lane: checks it again, merges it, runs the checks, marks it `merged` and commits |
+| `mark <plan> <phase>/<lane> <status> [--branch <name>]` | When you dispatch (`running`, with its branch) or cut (`cut`) a lane, or merged one by hand (`merged`) |
 | `tag <plan> <phase> <tag>` | After you create the git tag for a phase |
 
 Exit 1 means it found problems, listed one per line; fix the plan or send the lane back. Exit 2 means a usage or git error.
@@ -143,7 +144,7 @@ While lanes run, do the phase's inline work, then write briefs and test-case lis
 
 Every agent that writes or changes tests (you in the scaffold, test-writing lanes, implementation lanes adding regressions tests, fixers) writes them to the `writing-tests` skill: behavior through the real dependencies, whole-result assertions, condition waits instead of sleeps, and each new test seen failing for the right reason. `builder` and `code-reviewer` preload it; any other dispatch, such as a plain subagent or a Codex delegate, says in its prompt to load it first. A lane delegated to another coding agent through a CLI (Codex, for example) gets the same brief in that tool's task format: the Entry points, Invalid inputs and Mutations fields, Owns files as its editable scope, and the filtered commands. It lands the same way as any lane, with the "Lane review" prompt only if the plan marks it `review: lane`. A repo's own test rules win where they differ.
 
-Lanes and fixers skip the full suite because the landing gate repeats it. Write the filtered commands into every dispatch, fix dispatches included: a prompt that only says "run the tests" gets the full suite, and several agents running it at once on one machine slow each other until tests time out. If the full gate takes under about 10 seconds, lanes can run it too. When the repo has a wrapper that queues or offloads test runs, put every test and typecheck command through it, yours and the lanes', and write the wrapped commands into each brief. Before starting a run, stop any earlier run of yours that is still going.
+Lanes and fixers skip the full suite because the landing gate repeats it. Write the filtered commands into every dispatch, fix dispatches included: a prompt that only says "run the tests" gets the full suite, and several agents running it at once on one machine slow each other until tests time out. If the full gate takes under about 10 seconds, lanes can run it too. When the repo has a wrapper that queues or offloads test runs, put every test and typecheck command through it, yours and the lanes', and write the wrapped commands into each brief. Before starting a run, stop any earlier run of yours that is still going. A queued run spends its time limit waiting, so when you run one in the background, set the limit to the wrapper's longest lock wait plus the run itself; a shorter default kills it while it is still in the queue.
 
 ## Landing a lane and a phase
 
@@ -156,9 +157,19 @@ Check each lane as soon as it reports. The usual lane failures (an edit outside 
 
 Send a lane back with the violations or findings, and let it fix its own failure first, since it has the context. If it fails again, or it's a sonnet lane that reported failing tests, made a choice you reject, or touched a contract or another lane's files, redispatch it on opus with the brief, the diff and what went wrong, since it needed judgment the routing missed. Send a lane back only while its agent is still live, or resume it with a message only if its worktree still exists (`git worktree list`). The harness removes a finished agent's worktree when it has no changes, and a resumed agent without one runs in your checkout, where its `checkout -B` moves the landing branch out from under you. Otherwise redispatch it fresh with the full prompt. Before any redispatch, remove the earlier attempt's worktree (`git worktree remove --force <path>`): a branch can be checked out in only one worktree, so setup would fail on the lane branch. Setup's `checkout -B` resets the lane branch to the sha in the prompt, so pass the scaffold sha to start over, or the lane branch's tip to keep the earlier commits.
 
-Merge each lane with `git merge --no-ff <lane branch>` into its phase's base branch once it passes, and `mark` it `merged`. Then run the tests related to the files the merge changed (`vitest related <files>`, `jest --findRelatedTests <files>`, or the test suites of the packages it touched) and the repo's lint and typecheck. A lane's filtered run covers only its own tests, so it misses a contract it tightened breaking another lane's code, or a lint-time boundary rule. This catches both in seconds, before a full gate costs minutes. Log lines and `mark` changes ride along with the next commit you make (stage the plan into a merge made with `--no-commit`, a fix commit or the phase commit), never a commit of their own. If those checks fail and you can't fix it in a minute, undo the merge with `git merge --abort` while it's uncommitted, or `git reset --merge <pre-merge sha>` once the merge commit exists. Unlike `git reset --hard`, both keep your uncommitted plan edits. Run the full gate after the phase's last merge, and fix small failures yourself.
+Land each lane with one command, run in the checkout of its phase's base branch:
 
-A merge conflict means two lanes shared a file, which `validate` should have caught. Resolve it and fix the plan.
+```bash
+python3 <plan_graph.py> land <plan> <phase>/<lane> --check '<related tests>' --check '<lint and typecheck>'
+```
+
+The related tests are those for the files the merge changed (`vitest related --run <files>`, `jest --findRelatedTests <files>`, or the test suites of the packages it touched). A lane's filtered run covers only its own tests, so it misses a contract it tightened breaking another lane's code, or a lint-time boundary rule. This catches both in seconds, before a full gate costs minutes. `land` prints one line when it works and the end of the output when a check fails, so don't run the merge, the tests and `mark` as separate steps: each one is another turn that rereads your whole context. It commits your uncommitted plan edits (Log lines, `mark` changes) with the merge, and refuses to start when anything else is uncommitted. Outside a landing, plan edits ride along with the next commit you make, never a commit of their own.
+
+When a check fails, `land` undoes the merge and leaves the plan as it was. If the fix is a few lines, merge by hand with `git merge --no-ff --no-commit <lane branch>`, fix it, rerun the checks, `mark` the lane and commit; otherwise send the lane back with the output. Run the full gate after the phase's last merge.
+
+Fix a gate failure yourself only when it is a few lines in one or two files and you can already see the cause. Give anything bigger to a `builder` as a fix lane, with the failing output in its brief: every file you read and edit stays in your context for the rest of the run, and a fresh agent's doesn't.
+
+A merge conflict means two lanes shared a file, which `validate` should have caught, or you changed a lane's file on the landing branch. Merge by hand, resolve it and fix the plan.
 
 When the gate is green, commit any fixes as `phase N: fixes`, dispatch the phase review the profile calls for (and, when the profile says it blocks, wait for it and land its fixes), run the demo, create the git tag `<slug>-phase-N` (the plan file's slug, so a second plan in the same repo doesn't collide with the first one's `phase-1`), run `plan_graph.py tag`, and remove the phase's lane worktrees and the `worktree-agent-*` branches their isolation created, which setup's `checkout -B` leaves behind. Then tell the user in one line what the phase adds and how to try it (see "Manual QA"). Tags are the demo points; commits between them may be red.
 
