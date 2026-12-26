@@ -522,34 +522,113 @@ class LandTests(GitTestCase):
         self.assertIn("the checks rewrote src/a/one.ts, so what they passed", out)
         self.assert_nothing_landed(before)
 
-    def test_terminating_a_landing_undoes_it_and_stops_the_check(self):
-        self.lane_change()
+    def test_a_passing_check_that_staged_its_rewrites_does_not_land(self):
+        self.lane_change("src/a/one.ts", "lane\n")
         before = self.state()
-        pid_file = os.path.join(self.dir, "pid")
+        code, out, _ = self.land("echo fixed >> src/a/one.ts; git add -u")
+        self.assertEqual(code, 1)
+        self.assertIn("the checks rewrote src/a/one.ts, so what they passed", out)
+        self.assert_nothing_landed(before)
+
+    def terminated_landing(self, reached, check="true"):
+        """Send land SIGTERM once the file `reached` exists; returns its exit code and both streams."""
         landing = subprocess.Popen(
-            [sys.executable, plan_graph.__file__, "land", self.plan_path, "1/a", "--repo", self.repo,
-             "--check", f"sleep 60 & echo $! > {pid_file}.tmp; mv {pid_file}.tmp {pid_file}; wait"],
+            [sys.executable, plan_graph.__file__, "land", self.plan_path, "1/a", "--repo", self.repo, "--check", check],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         self.addCleanup(landing.kill)
-        deadline = time.monotonic() + 20
-        while not os.path.exists(pid_file):
-            self.assertLess(time.monotonic(), deadline, "the check never started")
-            time.sleep(0.02)
+        self.wait_until(lambda: os.path.exists(reached))
         landing.terminate()
         out, err = landing.communicate(timeout=20)
-        self.assertEqual(
-            (landing.returncode, out, err),
-            (2, "", "stopped by SIGTERM; merge undone, build/x is unchanged\n"),
-        )
+        return landing.returncode, out, err
+
+    def wait_until(self, condition):
+        deadline = time.monotonic() + 20
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, "timed out")
+            time.sleep(0.02)
+
+    STOPPED = (2, "", "stopped by SIGTERM; merge undone, build/x is unchanged\n")
+
+    def test_terminating_a_check_undoes_the_landing_and_stops_the_check(self):
+        self.lane_change()
+        before = self.state()
+        pid_file = os.path.join(self.dir, "pid")
+        check = f"sleep 60 & echo $! > {pid_file}.tmp; mv {pid_file}.tmp {pid_file}; wait"
+        self.assertEqual(self.terminated_landing(pid_file, check), self.STOPPED)
         self.assert_nothing_landed(before)
-        while True:  # a killed orphan stays visible until init reaps it
+
+        def check_is_gone():
             try:
                 os.kill(int(self.read(pid_file)), 0)
             except ProcessLookupError:
-                break
-            self.assertLess(time.monotonic(), deadline, "the check is still running")
-            time.sleep(0.02)
+                return True
+            return False
+
+        self.wait_until(check_is_gone)  # a killed orphan stays visible until init reaps it
+
+    def test_terminating_git_while_it_merges_leaves_no_lock_behind(self):
+        reached = os.path.join(self.dir, "merging")
+        self.lane_change("src/a/slow.txt", "slow\n")
+        self.git("config", "filter.slow.smudge", f"touch {reached}; sleep 1; cat")
+        self.put(".git/info/attributes", "slow.txt filter=slow\n")
+        before = self.state()
+        self.assertEqual(self.terminated_landing(reached), self.STOPPED)
+        self.assert_nothing_landed(before)
+
+    def test_terminating_once_the_merge_is_committed_keeps_it(self):
+        reached = os.path.join(self.dir, "committed")
+        self.lane_change()
+        hook = os.path.join(self.repo, ".git", "hooks", "post-commit")
+        self.put(".git/hooks/post-commit", f"#!/bin/sh\ntouch {reached}\nsleep 1\n")
+        os.chmod(hook, 0o755)
+        code, out, err = self.terminated_landing(reached)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("landed 1/a on build/x at ", out)
+        self.assertEqual(self.git("show", "HEAD:plans/plan.md"), self.plan_text(status="merged"))
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_a_commit_that_dies_in_its_post_commit_hook_has_landed(self):
+        self.lane_change()
+        self.put(".git/hooks/post-commit", "#!/bin/sh\nkill -9 $PPID\n")
+        os.chmod(os.path.join(self.repo, ".git", "hooks", "post-commit"), 0o755)
+        code, out, err = self.land()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("landed 1/a on build/x at ", out)
+        self.assertEqual(self.read(self.plan_path), self.plan_text(status="merged"))
+
+    def test_a_conflict_over_a_deleted_file_is_undone(self):
+        self.lane_change("src/a/one.ts", "lane\n")
+        os.remove(os.path.join(self.repo, "src/a/one.ts"))
+        self.commit("drop it on the landing branch")
+        with open(self.plan_path, "a", encoding="utf-8") as handle:
+            handle.write("Logged.\n")
+        before = self.state()
+        code, out, err = self.land()
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn("merge conflict in src/a/one.ts", out)
+        self.assert_nothing_landed(before)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "src/a/one.ts")))
+
+    def test_a_lane_that_bumps_a_submodule_lands(self):
+        module = os.path.join(self.repo, "src", "a", "sub")
+        git = ["git", "-C", module, "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run(["git", "init", "-q", module], check=True)
+        for message in ("old", "new"):
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", message], check=True)
+        new = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        subprocess.run([*git, "checkout", "-q", "HEAD~1"], check=True)
+        self.git("checkout", "-q", "build/x")
+        self.commit("submodule at old")
+        self.scaffold = self.git("rev-parse", "HEAD").strip()
+        self.put("plans/plan.md", self.plan_text())
+        self.commit("scaffold recorded")
+        self.git("checkout", "-q", "-B", "build/x-1a", self.scaffold)
+        self.git("update-index", "--cacheinfo", f"160000,{new},src/a/sub")
+        self.git("commit", "-q", "-m", "submodule at new")
+        self.git("checkout", "-q", "build/x")
+        code, out, err = self.land("true")
+        self.assertEqual((code, err), (0, ""), out)
 
     def test_plan_edits_made_while_the_checks_run_are_kept(self):
         self.lane_change()

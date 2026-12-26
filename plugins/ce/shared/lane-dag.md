@@ -167,7 +167,7 @@ The related tests are those for the files the merge changed (`vitest related --r
 
 The checks run from the repository root, on the merged tree, and must only report: a check that rewrites files stops the landing, since what it passed isn't what would be committed. When a check fails or `land` is interrupted, it undoes the merge and leaves the plan as it was. Send the lane back with the output, or merge by hand if the fix is a few lines.
 
-Merge by hand for that, for a conflict, and for branches `land` doesn't take: a test-writing lane that lands before its phase's scaffold is recorded, and a fix lane, which has no row in the plan. Run `git merge --no-ff --no-commit <branch>`, fix or resolve, run the same checks, `mark` the lane if it has a row, `git add <plan>`, and commit. To back out, use `git merge --abort`, or `git reset --merge <pre-merge sha>` once the merge is committed; `git reset --hard` would throw away your uncommitted plan edits.
+Merge by hand for that, for a conflict, and for branches `land` doesn't take: a test-writing lane that lands before its phase's scaffold is recorded, and a fix lane, which has no row in the plan. Run `git merge --no-ff --no-commit <branch>`, fix or resolve, run the same checks, `mark` the lane if it has a row, `git add <plan>`, and commit. To back out, copy the plan aside, run `git merge --abort` (or `git reset --hard <pre-merge sha>` once the merge is committed), and copy the plan back: both commands drop its uncommitted edits.
 
 Run the full gate after the phase's last merge.
 
