@@ -465,6 +465,27 @@ class LandTests(GitTestCase):
                 self.assertEqual(self.git("diff", "--name-only", "HEAD^1", "HEAD"), "src/a/new.ts\n")
                 self.git("reset", "-q", "--hard", tip)
 
+    def test_lands_a_committed_plan_in_an_ignored_folder(self):
+        self.lane_change()
+        self.put(".git/info/exclude", "plans/\n")
+
+        code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(self.git("show", "HEAD:plans/plan.md"), self.plan_text(status="merged"))
+
+    def test_lands_a_staged_only_plan_in_an_ignored_folder(self):
+        self.lane_change()
+        self.put(".git/info/exclude", "local/\n")
+        self.put("local/plan.md", self.plan_text())
+        self.git("add", "-f", "--", "local/plan.md")
+        self.plan_path = os.path.join(self.repo, "local", "plan.md")
+
+        code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(self.git("show", "HEAD:local/plan.md"), self.plan_text(status="merged"))
+
     def test_a_violation_stops_before_the_merge(self):
         self.lane_change("src/b.ts", "edited\n")
         before = self.state()

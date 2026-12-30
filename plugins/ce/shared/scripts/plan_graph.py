@@ -892,7 +892,7 @@ def commit_landing(repo: str, plan_path: str, lane_id: str, tracked_plan: str | 
     write_atomically(plan_path, rewrite_lane_cells(plan, lookup_lane(plan, lane_id), {"status": "merged"}))
     try:
         if tracked_plan:
-            run_git(repo, "add", "--", tracked_plan)
+            run_git(repo, "add", "-f", "--", tracked_plan)
         run_git(repo, "commit", "--no-edit")
     except CommandError as error:
         if run_git(repo, "rev-parse", "HEAD") != before:
