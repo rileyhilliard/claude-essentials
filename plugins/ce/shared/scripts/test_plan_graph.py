@@ -486,6 +486,19 @@ class LandTests(GitTestCase):
         self.assertEqual((code, err), (0, ""), out)
         self.assertEqual(self.git("show", "HEAD:local/plan.md"), self.plan_text(status="merged"))
 
+    def test_a_plan_name_with_brackets_does_not_land_an_ignored_sibling(self):
+        self.lane_change()
+        self.put(".git/info/exclude", "local/\n")
+        self.put("local/plan[1].md", self.plan_text())
+        self.put("local/plan1.md", "private\n")
+        self.git("--literal-pathspecs", "add", "-f", "--", "local/plan[1].md")
+        self.plan_path = os.path.join(self.repo, "local", "plan[1].md")
+
+        code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(self.git("ls-files", "local"), "local/plan[1].md\n")
+
     def test_a_violation_stops_before_the_merge(self):
         self.lane_change("src/b.ts", "edited\n")
         before = self.state()

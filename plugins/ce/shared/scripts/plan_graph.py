@@ -892,7 +892,7 @@ def commit_landing(repo: str, plan_path: str, lane_id: str, tracked_plan: str | 
     write_atomically(plan_path, rewrite_lane_cells(plan, lookup_lane(plan, lane_id), {"status": "merged"}))
     try:
         if tracked_plan:
-            run_git(repo, "add", "-f", "--", tracked_plan)
+            run_git(repo, "--literal-pathspecs", "add", "-f", "--", tracked_plan)
         run_git(repo, "commit", "--no-edit")
     except CommandError as error:
         if run_git(repo, "rev-parse", "HEAD") != before:
@@ -931,7 +931,7 @@ def cmd_land(args: argparse.Namespace) -> int:
     tracked_plan = plan_in_repo(repo, args.plan)
     with Interrupts() as interrupts:
         if tracked_plan:
-            run_git(repo, "reset", "-q", "--", tracked_plan)  # git won't merge over a staged file
+            run_git(repo, "--literal-pathspecs", "reset", "-q", "--", tracked_plan)  # git won't merge over a staged file
         try:
             start_merge(repo, lane.branch, target)
             run_checks(repo, args.plan, args.check, interrupts)
