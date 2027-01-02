@@ -27,6 +27,7 @@ This file is the core and applies to every task. The references below are not op
 | Writing or changing any test | The language reference for your stack (one of them; skip the others), and [flaky-tests.md](references/flaky-tests.md) "Patterns that flake later", so the test doesn't flake on a slower host |
 | The test waits on anything asynchronous (a request, a timer, a render, a job) | The waiting reference for your language |
 | Debugging a test that fails intermittently, or only alongside other tests | [flaky-tests.md](references/flaky-tests.md) in full, and the waiting reference for your language |
+| Code that changes state other processes share, in several steps (lock files, queues, migrations, deploy scripts) | [interruption-tests.md](references/interruption-tests.md) |
 | A test that is slow or times out under load or on CI | [slow-tests.md](references/slow-tests.md) |
 | Deleting, merging or moving tests, or deciding how many a behavior needs | [test-value.md](references/test-value.md) |
 | Reviewing a test diff, above all one a delegated agent wrote | [reviewing-tests.md](references/reviewing-tests.md), [flaky-tests.md](references/flaky-tests.md), and the diff's language reference |

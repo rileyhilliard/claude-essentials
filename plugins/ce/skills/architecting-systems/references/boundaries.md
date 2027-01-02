@@ -24,3 +24,19 @@ These should be separate models, not one god object that grows every field any c
 - Expose a minimal public API (single entry point where possible)
 - Internal structure is private and can change freely
 - Dependencies between packages flow in one direction
+
+## Code in Another Language
+
+Shell sent over SSH, SQL, Lua in Redis, a script injected into a page: once it's more than a line or two, it's a program of its own that happens to travel as a string. Built from string literals across many files, it has no linter, its comments sit far from the code they explain, and the two sides agree on exit codes and file names only by luck.
+
+Give it a module of its own:
+
+- **Real files** in that language, embedded at build time, with comments beside the code. Strip the comments before sending if size matters.
+- **One builder** that puts a command together and sets every variable it uses. Callers pass values, never fragments of code.
+- **One list** of the names, paths and exit codes that both sides use.
+- **The parser for the output next to the code that prints it.** They change together.
+- **No decisions.** The module knows how to do a thing, and its caller knows whether to. Keep the caller's rules free of I/O, and have a linter enforce both directions.
+
+Then the language's own tools work. Lint the assembled command as well as the files: that finds the variable nobody sets. If the linter reports one in a library function, the library mixes parts with different needs, and that's where to split it.
+
+Have each command name itself (a leading comment or no-op with its name). Logs, process lists and test doubles can then tell commands apart, and tests don't break when the text changes.
